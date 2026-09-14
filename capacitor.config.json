@@ -1,0 +1,6 @@
+{
+  "appId": "com.rednote.studio",
+  "appName": "红书工作台",
+  "webDir": "dist",
+  "android": { "allowMixedContent": true }
+}

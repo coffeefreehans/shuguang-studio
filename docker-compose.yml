@@ -1,0 +1,32 @@
+name: rednote
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        # C 端上线：VITE_DEPLOYMENT_MODE=cloud 开通注册/订阅/升级完整链路
+        VITE_DEPLOYMENT_MODE: ${VITE_DEPLOYMENT_MODE:-community}
+        VITE_USER_PROVIDED_AI_KEY: ${VITE_USER_PROVIDED_AI_KEY:-true}
+    # 容器以 xvfb-run 作为入口进程；必须用 init 转发信号，
+    # 否则 PID 1 收不到 Xvfb 的 SIGUSR1 就绪信号，xvfb-run 会永久卡死
+    init: true
+    ports:
+      - "8787:8787"
+    environment:
+      REDNOTE_PORT: "8787"
+      REDNOTE_DB_PATH: /data/rednote.db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODELS: ${OPENAI_MODELS:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      XHS_BROWSER_PATH: /usr/bin/chromium
+      XHS_PROFILE_PATH: /data/xhs-profile
+      XHS_HEADLESS: "false"
+      XHS_AUTO_SYNC_HOURS: ${XHS_AUTO_SYNC_HOURS:-6}
+    volumes:
+      - rednote-data:/data
+    restart: unless-stopped
+
+volumes:
+  rednote-data:

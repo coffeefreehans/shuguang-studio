@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+.env.*.local
+.DS_Store
+*.log
+coverage/
+data/
+shots/
+dist-server/
+.dsh-vision-toolkit/
+icon-render.html
+export-icons.mjs

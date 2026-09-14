@@ -1,0 +1,1523 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { getQuota, hasCapability, quotaRemaining } from "../src/domain/entitlements";
+import type { Plan } from "../src/domain/types";
+import type { CaseTemplate } from "../src/domain/case";
+import { hashPassword, newToken, verifyPassword } from "./auth";
+import {
+  addMember,
+  cancelExpiredOrders,
+  countOrders,
+  countPaidUsers,
+  countUsers,
+  createOrder,
+  createOrderWithDetails,
+  createPasswordReset,
+  createSession,
+  createSubscription,
+  createTeam,
+  createTeamNote,
+  createUser,
+  deletePasswordReset,
+  deleteSession,
+  expireSubscription,
+  extendSubscription,
+  findMember,
+  findOrder,
+  findPasswordReset,
+  findSession,
+  findTeam,
+  findUserByEmail,
+  findUserById,
+  getUserCloudData,
+  incrementGenerateCount,
+  isTeamAdmin,
+  latestActiveSubscription,
+  listMembers,
+  listTeamNotes,
+  listTeamsByUser,
+  listUsers,
+  markOrderPaid,
+  markOrderPaidWithTradeNo,
+  saveUserCloudData,
+  setGenerateCount,
+  setUserPlan,
+  totalRevenue,
+  updateUserPassword,
+  type UserRow,
+} from "./db";
+import { getPoolModels, PoolProvider } from "./provider";
+import { LocalProvider } from "../src/providers/local";
+
+// 服务端未配置模型时的回退通道：确定性本地引擎（免 Key、零成本、不扣额度）
+const LOCAL_PROVIDER = new LocalProvider();
+import { expiresFrom, getPeriod, isBillingPeriod, isPurchasablePlan } from "../src/domain/billing";
+import { parseRenderPayload, renderPayload } from "./render";
+import { isToolId } from "../src/providers/types";
+import type { ToolCall } from "../src/domain/xhs/registry";
+import {
+  getHotPostRanking,
+  startHotPostScheduler,
+  syncHotPosts,
+  type RankingPeriod,
+} from "./hotPosts";
+import {
+  closeXhsBrowser,
+  getXhsLoginQrCode,
+  getXhsLoginStatus,
+  collectNoteComments,
+} from "./xiaohongshu";
+import { collectMyNoteStats, getCreatorLoginQr } from "./creatorCollector";
+import { publishNoteViaCreator } from "./creatorPublisher";
+import { loadPublishAssets, savePublishAssets } from "./publishAssets";
+import {
+  checkAllModelApis,
+  checkModelApi,
+  createModelApi,
+  deleteModelApi,
+  listModelApis,
+  updateModelApi,
+} from "./modelPool";
+
+const PORT = Number(process.env.REDNOTE_PORT || 8787);
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
+const SUB_PERIOD_MS = 30 * 24 * 60 * 60 * 1000; // 订阅周期 30 天（支付回调基线）
+const VALID_PLANS: Plan[] = ["free", "pro", "team"];
+
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
+const adminTokens = new Set<string>();
+
+const DIST_DIR = path.resolve(process.cwd(), "dist");
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".webp": "image/webp",
+};
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+};
+
+function send(res: ServerResponse, status: number, data: unknown): void {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    ...CORS,
+  });
+  res.end(JSON.stringify(data));
+}
+
+function sendError(res: ServerResponse, status: number, message: string): void {
+  send(res, status, { error: message });
+}
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+const rateLimitStore = new Map<string, RateLimitBucket>();
+
+function checkRateLimit(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const bucket = rateLimitStore.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateLimitStore.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= limit) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
+
+function getClientIp(req: IncomingMessage): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string") {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.socket.remoteAddress || "127.0.0.1";
+}
+
+function isAllowedImageUrl(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const hostname = parsed.hostname.toLowerCase();
+    // 严禁内网回环与局域网专用地址（防 SSRF）
+    if (
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") ||
+      hostname === "127.0.0.1" ||
+      hostname === "0.0.0.0" ||
+      hostname === "::1" ||
+      /^10\./.test(hostname) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
+      /^192\.168\./.test(hostname) ||
+      /^169\.254\./.test(hostname)
+    ) {
+      return false;
+    }
+    const allowedSuffixes = [
+      ".xhscdn.com",
+      ".xiaohongshu.com",
+      "xhscdn.com",
+      "xiaohongshu.com",
+      ".qpic.cn",
+      ".sinaimg.cn",
+      "images.unsplash.com",
+    ];
+    return allowedSuffixes.some((suffix) =>
+      suffix.startsWith(".") ? hostname.endsWith(suffix) : hostname === suffix,
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let body = "";
+  for await (const chunk of req) {
+    body += chunk;
+  }
+  if (!body.trim()) return {};
+  try {
+    const parsed = JSON.parse(body);
+    return typeof parsed === "object" && parsed !== null ? parsed : {};
+  } catch {
+    throw new Error("无效的 JSON 请求体");
+  }
+}
+
+function userPayload(user: UserRow) {
+  const plan = (VALID_PLANS.includes(user.plan as Plan)
+    ? user.plan
+    : "free") as Plan;
+  const quota = getQuota(plan, "content.generate");
+  const sub = latestActiveSubscription(user.id);
+  const poolModels = getPoolModels();
+  return {
+    email: user.email,
+    plan,
+    generateCount: user.generate_count,
+    quota,
+    remaining: quotaRemaining(plan, "content.generate", user.generate_count),
+    subscription: sub
+      ? { plan: sub.plan, expiresAt: sub.expires_at }
+      : null,
+    models: plan === "free" ? [] : poolModels,
+    defaultModel: plan === "free" ? "" : (poolModels[0] ?? ""),
+    canChooseModel: poolModels.length > 0 && plan !== "free",
+  };
+}
+
+// 订阅到期自动降级为 free；非法套餐值（如旧数据的 community）归一化为 free
+function ensureActivePlan(user: UserRow): UserRow {
+  let u = user;
+  if (!VALID_PLANS.includes(u.plan as Plan)) {
+    setUserPlan(u.id, "free");
+    u = findUserById(u.id) ?? u;
+  }
+  const sub = latestActiveSubscription(u.id);
+  if (sub && sub.expires_at < Date.now()) {
+    expireSubscription(sub.id);
+    setUserPlan(u.id, "free");
+    u = findUserById(u.id) ?? u;
+  }
+  return u;
+}
+
+function authUser(req: IncomingMessage): UserRow {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) throw Object.assign(new Error("未登录"), { status: 401 });
+  const session = findSession(token);
+  if (!session || session.expires_at < Date.now()) {
+    throw Object.assign(new Error("登录已过期，请重新登录"), { status: 401 });
+  }
+  const user = findUserById(session.user_id);
+  if (!user) throw Object.assign(new Error("用户不存在"), { status: 401 });
+  return ensureActivePlan(user);
+}
+
+function authAdmin(req: IncomingMessage): boolean {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  return token !== "" && adminTokens.has(token);
+}
+
+function teamGuard(user: UserRow): void {
+  if (!hasCapability(user.plan as Plan, "team.workspace")) {
+    throw Object.assign(new Error("团队协作是 Team 功能，请升级套餐"), {
+      status: 403,
+    });
+  }
+}
+
+function startSession(userId: number): string {
+  const token = newToken();
+  createSession(token, userId, Date.now() + SESSION_TTL_MS);
+  return token;
+}
+
+function newOrderId(): string {
+  return "ORD-" + newToken().slice(0, 16).toUpperCase();
+}
+
+// ---- xhs-* 工具族输入解析（轻量运行时校验，类型安全由领域层 normalize 兜底） ----
+
+function asObject(v: unknown): Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new Error("工具输入必须是对象");
+  }
+  return v as Record<string, unknown>;
+}
+
+function asStr(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : fallback;
+}
+
+function asNum(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function asProfile(v: unknown): import("../src/domain/types").AccountProfile {
+  // 档案可省略：领域引擎对缺失字段有默认值兜底
+  const o = asObject(v ?? {});
+  return {
+    id: asStr(o.id, "default"),
+    accountName: asStr(o.accountName, "我的小红书账号"),
+    accountPosition: asStr(o.accountPosition),
+    targetAudience: asStr(o.targetAudience),
+    contentTrack: asStr(o.contentTrack, "美妆个护"),
+    productName: asStr(o.productName),
+    productSellingPoints: asStr(o.productSellingPoints),
+    writingStyle: asStr(o.writingStyle, "素人分享") as never,
+    conversionGoal: asStr(o.conversionGoal, "种草"),
+  };
+}
+
+function parseToolCall(toolId: string, rawInput: unknown): ToolCall {
+  const input = asObject(rawInput);
+  switch (toolId) {
+    case "buddy":
+    case "audit":
+      return {
+        tool: toolId,
+        input: {
+          profile: asProfile(input.profile),
+          notes: Array.isArray(input.notes) ? (input.notes as never[]) : [],
+          records: Array.isArray(input.records) ? (input.records as never[]) : [],
+          packages:
+            typeof input.packages === "object" && input.packages !== null
+              ? (input.packages as never)
+              : {},
+        },
+      } as ToolCall;
+    case "positioning":
+      return {
+        tool: "positioning",
+        input: {
+          track: asStr(input.track).slice(0, 40) || "综合分享",
+          accountName: asStr(input.accountName).slice(0, 60),
+          audience: asStr(input.audience).slice(0, 200),
+          strength: asStr(input.strength).slice(0, 300),
+          product: asStr(input.product).slice(0, 120),
+          tone: asStr(input.tone).slice(0, 60),
+        },
+      };
+    case "hotspot": {
+      const posts = Array.isArray(input.hotPosts) ? input.hotPosts : [];
+      return {
+        tool: "hotspot",
+        input: {
+          profile: asProfile(input.profile),
+          goal: asStr(input.goal, "种草") as never,
+          keyword: asStr(input.keyword).slice(0, 40),
+          count: Math.min(Math.max(Math.round(asNum(input.count, 6)), 3), 12),
+          hotPosts: posts.slice(0, 50).map((p) => {
+            const po = typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
+            return {
+              title: asStr(po.title).slice(0, 120),
+              heatScore: asNum(po.heatScore, 0),
+              categoryLabel: asStr(po.categoryLabel).slice(0, 20),
+              likeCount: asNum(po.likeCount, 0),
+            };
+          }),
+        },
+      };
+    }
+    case "titles":
+      return {
+        tool: "titles",
+        input: {
+          topic: asStr(input.topic).slice(0, 120),
+          goal: asStr(input.goal, "种草") as never,
+          track: asStr(input.track, "美妆个护").slice(0, 40),
+          audience: asStr(input.audience).slice(0, 80),
+          product: asStr(input.product).slice(0, 80),
+          count: Math.min(Math.max(Math.round(asNum(input.count, 6)), 3), 12),
+        },
+      };
+    case "writer": {
+      const rawCase = input.caseTemplate;
+      return {
+        tool: "writer",
+        input: {
+          profile: asProfile(input.profile),
+          goal: asStr(input.goal, "种草") as never,
+          topic: asStr(input.topic).slice(0, 120),
+          caseTemplate:
+            typeof rawCase === "object" && rawCase !== null ? (rawCase as never) : null,
+          titleHint: asStr(input.titleHint).slice(0, 60),
+          deAI: input.deAI === true,
+        },
+      };
+    }
+    case "cover":
+      return {
+        tool: "cover",
+        input: {
+          title: asStr(input.title).slice(0, 120),
+          goal: asStr(input.goal, "种草") as never,
+          track: asStr(input.track, "美妆个护").slice(0, 40),
+          coverText: asStr(input.coverText).slice(0, 60),
+          productName: asStr(input.productName).slice(0, 80),
+        },
+      };
+    case "layout":
+      return {
+        tool: "layout",
+        input: {
+          title: asStr(input.title).slice(0, 120),
+          bodyText: asStr(input.bodyText).slice(0, 8000),
+          tags: Array.isArray(input.tags)
+            ? input.tags.filter((t): t is string => typeof t === "string").slice(0, 10)
+            : [],
+          goal: asStr(input.goal, "种草") as never,
+        },
+      };
+    case "imaging":
+      return {
+        tool: "imaging",
+        input: {
+          topic: asStr(input.topic).slice(0, 120),
+          goal: asStr(input.goal, "种草") as never,
+          track: asStr(input.track, "美妆个护").slice(0, 40),
+          styleHint: asStr(input.styleHint).slice(0, 60),
+          pageCount: Math.min(Math.max(Math.round(asNum(input.pageCount, 4)), 1), 10),
+        },
+      };
+    case "keywords":
+      return {
+        tool: "keywords",
+        input: {
+          topic: asStr(input.topic).slice(0, 120),
+          goal: asStr(input.goal, "种草") as never,
+          track: asStr(input.track, "美妆个护").slice(0, 40),
+          audience: asStr(input.audience).slice(0, 80),
+          product: asStr(input.product).slice(0, 80),
+        },
+      };
+    case "analytics":
+      return {
+        tool: "analytics",
+        input: {
+          note:
+            typeof input.note === "object" && input.note !== null
+              ? (input.note as never)
+              : null,
+          records: Array.isArray(input.records) ? (input.records as never[]).slice(0, 100) : [],
+        },
+      };
+    default:
+      throw new Error("未知工具");
+  }
+}
+
+function serveStatic(res: ServerResponse, pathname: string): boolean {
+  if (!existsSync(DIST_DIR)) return false;
+  let rel: string;
+  try {
+    const decoded = decodeURIComponent(pathname);
+    rel = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+  } catch {
+    return false;
+  }
+  const root = path.resolve(DIST_DIR);
+  // 运营后台独立入口：/admin → admin.html（与用户端分包构建）
+  let target =
+    rel === "admin" || rel === "admin/"
+      ? path.resolve(root, "admin.html")
+      : path.resolve(root, rel);
+  if (target !== root && !target.startsWith(root + path.sep)) {
+    sendError(res, 403, "Forbidden");
+    return true;
+  }
+  if (!existsSync(target) || statSync(target).isDirectory()) {
+    target = path.join(root, "index.html");
+    if (!existsSync(target)) return false;
+  }
+  const ext = path.extname(target).toLowerCase();
+  // HTML 不缓存：改版后任何刷新立即生效（SW 已 network-only，双保险）
+  const headers: Record<string, string> = {
+    "Content-Type": MIME[ext] ?? "application/octet-stream",
+    ...CORS,
+  };
+  if (ext === ".html") headers["Cache-Control"] = "no-cache";
+  res.writeHead(200, headers);
+  res.end(readFileSync(target));
+  return true;
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  const pathname = url.pathname;
+  const method = req.method || "GET";
+
+  if (method === "OPTIONS") {
+    res.writeHead(204, CORS);
+    res.end();
+    return;
+  }
+
+  if (method === "GET" && !pathname.startsWith("/api")) {
+    if (serveStatic(res, pathname)) return;
+  }
+
+  try {
+    if (method === "GET" && pathname === "/api/health") {
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/proxy-image") {
+      const targetUrl = url.searchParams.get("url");
+      if (!targetUrl) {
+        return sendError(res, 400, "缺少图片 url 参数");
+      }
+      if (!isAllowedImageUrl(targetUrl)) {
+        return sendError(res, 403, "非法图片地址或非受信域名");
+      }
+      try {
+        const imgRes = await fetch(targetUrl, {
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            Referer: "https://www.xiaohongshu.com/",
+            Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+          },
+        });
+        if (!imgRes.ok) {
+          return sendError(res, imgRes.status, `图片拉取失败: ${imgRes.statusText}`);
+        }
+        const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+        const buffer = await imgRes.arrayBuffer();
+        res.writeHead(200, {
+          "Content-Type": contentType,
+          "Cache-Control": "public, max-age=86400",
+          ...CORS,
+        });
+        res.end(Buffer.from(buffer));
+        return;
+      } catch (err) {
+        return sendError(res, 500, err instanceof Error ? err.message : "图片代理异常");
+      }
+    }
+
+    if (method === "GET" && pathname === "/api/hot-posts") {
+      const category = url.searchParams.get("category") || "all";
+      const requestedPeriod = url.searchParams.get("period") || "total";
+      const period: RankingPeriod = ["total", "day", "week"].includes(
+        requestedPeriod,
+      )
+        ? (requestedPeriod as RankingPeriod)
+        : "total";
+      const requestedLimit = Number(url.searchParams.get("limit") || 50);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(Math.max(Math.round(requestedLimit), 1), 100)
+        : 50;
+      send(res, 200, getHotPostRanking(category, period, limit));
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/auth/register") {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`auth:${ip}`, 30, 5 * 60 * 1000)) {
+        return sendError(res, 429, "注册/登录尝试过于频繁，请 5 分钟后再试");
+      }
+      const body = await readJson(req);
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const password = String(body.password ?? "");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendError(res, 400, "邮箱格式不正确");
+      }
+      if (password.length < 6) {
+        return sendError(res, 400, "密码至少 6 位");
+      }
+      if (findUserByEmail(email)) {
+        return sendError(res, 409, "该邮箱已注册");
+      }
+      const { salt, hash } = hashPassword(password);
+      const user = createUser(email, hash, salt);
+      const token = startSession(user.id);
+      send(res, 200, { token, user: userPayload(user) });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/auth/login") {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`auth:${ip}`, 30, 5 * 60 * 1000)) {
+        return sendError(res, 429, "注册/登录尝试过于频繁，请 5 分钟后再试");
+      }
+      const body = await readJson(req);
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const password = String(body.password ?? "");
+      const user = findUserByEmail(email);
+      if (!user || !verifyPassword(password, user.salt, user.password_hash)) {
+        return sendError(res, 401, "邮箱或密码错误");
+      }
+      const fresh = ensureActivePlan(user);
+      const token = startSession(fresh.id);
+      send(res, 200, { token, user: userPayload(fresh) });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/auth/forgot-password") {
+      const body = await readJson(req);
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const user = findUserByEmail(email);
+      if (!user) {
+        send(res, 200, { ok: true, message: "如果该邮箱已注册，重置凭证已生成" });
+        return;
+      }
+      const token = newToken();
+      createPasswordReset(token, user.id, Date.now() + 15 * 60 * 1000);
+      send(res, 200, {
+        ok: true,
+        token,
+        message: "重置凭证已生成，15 分钟内有效",
+      });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/auth/reset-password") {
+      const body = await readJson(req);
+      const token = String(body.token ?? "").trim();
+      const newPassword = String(body.newPassword ?? "");
+      if (newPassword.length < 6) {
+        return sendError(res, 400, "新密码至少 6 位");
+      }
+      const reset = findPasswordReset(token);
+      if (!reset || reset.expires_at < Date.now()) {
+        return sendError(res, 400, "重置凭证已过期或不存在，请重新申请");
+      }
+      const { salt, hash } = hashPassword(newPassword);
+      updateUserPassword(reset.user_id, hash, salt);
+      deletePasswordReset(token);
+      send(res, 200, { ok: true, message: "密码重置成功，请使用新密码登录" });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/auth/logout") {
+      const header = req.headers.authorization || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+      if (token) deleteSession(token);
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    // ---- 用户数据云端持久化与多端同步 ----
+    if (method === "GET" && pathname === "/api/user/sync") {
+      const user = authUser(req);
+      const data = getUserCloudData(user.id);
+      send(res, 200, { data });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/user/sync") {
+      const user = authUser(req);
+      const body = await readJson(req);
+      saveUserCloudData(user.id, body as any);
+      const data = getUserCloudData(user.id);
+      send(res, 200, { ok: true, data });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/me") {
+      const user = authUser(req);
+      send(res, 200, { user: userPayload(user) });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/generate/topics") {
+      const user = authUser(req);
+      if (!checkRateLimit(`gen:${user.id}`, 60, 60 * 1000)) {
+        return sendError(res, 429, "生成请求过于频繁，请稍候再试");
+      }
+      const plan = user.plan as Plan;
+      if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
+        return sendError(res, 402, "生成额度已用完，请升级套餐");
+      }
+      if (plan === "free") {
+        return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
+      }
+      const body = await readJson(req);
+      const provider = new PoolProvider(plan, body.model);
+      const profile = (body.profile ?? {}) as never;
+      const goal = body.goal as never;
+      const count = Number(body.count ?? 6);
+      const topics = await provider.generateTopics(profile, goal, count);
+      incrementGenerateCount(user.id);
+      send(res, 200, { topics, usage: userPayload(findUserById(user.id)!) });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/generate/note") {
+      const user = authUser(req);
+      if (!checkRateLimit(`gen:${user.id}`, 60, 60 * 1000)) {
+        return sendError(res, 429, "生成请求过于频繁，请稍候再试");
+      }
+      const plan = user.plan as Plan;
+      if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
+        return sendError(res, 402, "生成额度已用完，请升级套餐");
+      }
+      if (plan === "free") {
+        return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
+      }
+      const body = await readJson(req);
+      const provider = new PoolProvider(plan, body.model);
+      const profile = (body.profile ?? {}) as never;
+      const goal = body.goal as never;
+      const topicTitle = String(body.topicTitle ?? "");
+      const rawCase = body.caseTemplate;
+      const caseTemplate =
+        rawCase && typeof rawCase === "object"
+          ? (rawCase as CaseTemplate)
+          : undefined;
+      let note;
+      note = await provider.generateNote(
+        profile,
+        goal,
+        topicTitle,
+        caseTemplate,
+      );
+      incrementGenerateCount(user.id);
+      send(res, 200, { note, usage: userPayload(findUserById(user.id)!) });
+      return;
+    }
+
+    // SSE 流式生成接口：打字机式逐步推送正文，自动容灾降级
+    if (method === "POST" && pathname === "/api/generate/note/stream") {
+      const user = authUser(req);
+      if (!checkRateLimit(`gen:${user.id}`, 60, 60 * 1000)) {
+        return sendError(res, 429, "生成请求过于频繁，请稍候再试");
+      }
+      const plan = user.plan as Plan;
+      if (plan === "free") {
+        return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
+      }
+      if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
+        return sendError(res, 402, "生成额度已用完，请升级套餐");
+      }
+      const body = await readJson(req);
+      const provider = new PoolProvider(plan, body.model);
+      const profile = (body.profile ?? {}) as never;
+      const goal = body.goal as never;
+      const topicTitle = String(body.topicTitle ?? "");
+      const rawCase = body.caseTemplate;
+      const caseTemplate =
+        rawCase && typeof rawCase === "object"
+          ? (rawCase as CaseTemplate)
+          : undefined;
+
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive",
+        ...CORS,
+      });
+
+      try {
+        let note;
+        note = await provider.generateNote(
+          profile,
+          goal,
+          topicTitle,
+          caseTemplate,
+        );
+        incrementGenerateCount(user.id);
+
+        const fullText = note.bodyText;
+        const chunkSize = 15;
+        for (let i = 0; i < fullText.length; i += chunkSize) {
+          const slice = fullText.slice(i, i + chunkSize);
+          res.write(`event: chunk\ndata: ${JSON.stringify({ delta: slice })}\n\n`);
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+
+        const freshUser = findUserById(user.id) ?? user;
+        res.write(
+          `event: done\ndata: ${JSON.stringify({
+            note,
+            usage: userPayload(freshUser),
+          })}\n\n`,
+        );
+        res.end();
+      } catch (err) {
+        res.write(
+          `event: error\ndata: ${JSON.stringify({
+            error: err instanceof Error ? err.message : "流式生成失败",
+          })}\n\n`,
+        );
+        res.end();
+      }
+      return;
+    }
+
+    // 批量生成（Pro 能力）：一次生成 N 篇完整笔记
+    if (method === "POST" && pathname === "/api/generate/batch") {
+      const user = authUser(req);
+      const plan = user.plan as Plan;
+      if (!hasCapability(plan, "content.batch")) {
+        return sendError(res, 403, "批量生成是 Pro 功能，请升级套餐");
+      }
+      const body = await readJson(req);
+      const provider = new PoolProvider(plan, body.model);
+      const profile = (body.profile ?? {}) as never;
+      const goal = body.goal as never;
+      const count = Math.min(Math.max(Number(body.count ?? 7), 1), 7);
+      const rawCase = body.caseTemplate;
+      const caseTemplate =
+        rawCase && typeof rawCase === "object"
+          ? (rawCase as CaseTemplate)
+          : undefined;
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < count) {
+        return sendError(res, 402, "生成额度不足，请升级套餐");
+      }
+      const topics = await provider.generateTopics(profile, goal, count);
+      const notes = [];
+      for (const t of topics) {
+        notes.push(
+          await provider.generateNote(profile, goal, t, caseTemplate),
+        );
+        incrementGenerateCount(user.id);
+      }
+      send(res, 200, { notes, usage: userPayload(findUserById(user.id)!) });
+      return;
+    }
+
+    // 我的号数据监听：抓取创作者中心笔记数据（自动复盘数据源）
+    if (method === "GET" && pathname === "/api/xhs/my-notes") {
+      authUser(req);
+      try {
+        const notes = await collectMyNoteStats();
+        send(res, 200, { notes, connected: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "采集失败";
+        if (message.includes("NEED_CONNECT")) {
+          send(res, 200, { notes: [], connected: false, message: "请先连接你的小红书号" });
+        } else {
+          sendError(res, 409, message);
+        }
+      }
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/xhs/my-notes/qr") {
+      authUser(req);
+      try {
+        const qrCode = await getCreatorLoginQr();
+        send(res, 200, { qrCode });
+      } catch (err) {
+        sendError(res, 409, err instanceof Error ? err.message : "二维码获取失败");
+      }
+      return;
+    }
+
+    // 自动发布前置：保存高清图资产（按用户/笔记隔离存盘）
+    if (method === "POST" && pathname?.match(/^\/api\/notes\/([0-9a-zA-Z_-]+)\/assets$/)) {
+      const user = authUser(req);
+      const noteId = pathname.match(/^\/api\/notes\/([0-9a-zA-Z_-]+)\/assets$/)![1];
+      const assetBody = await readJson(req);
+      const images = Array.isArray(assetBody.images) ? (assetBody.images as string[]).slice(0, 10) : [];
+      if (images.length === 0) return sendError(res, 400, "缺少图片数据");
+      try {
+        const saved = savePublishAssets(user.id, noteId, images);
+        send(res, 200, { saved });
+      } catch (err) {
+        sendError(res, 400, err instanceof Error ? err.message : "图片保存失败");
+      }
+      return;
+    }
+
+    // 自动发布：浏览器驱动创作者中心完成发布/存草稿（不消耗生成额度）
+    if (method === "POST" && pathname === "/api/xhs/auto-publish") {
+      const user = authUser(req);
+      const pubBody = await readJson(req);
+      const pubNoteId = String(pubBody.noteId ?? "").replace(/[^0-9a-zA-Z_-]/g, "");
+      const pubMode = pubBody.mode === "draft" ? "draft" : "publish";
+      if (!pubNoteId) return sendError(res, 400, "缺少笔记 ID");
+      const assetImages = loadPublishAssets(user.id, pubNoteId);
+      const pubTitle = String(pubBody.title ?? "").slice(0, 20);
+      const pubBodyText = String(pubBody.body ?? "");
+      const pubTags = Array.isArray(pubBody.tags) ? (pubBody.tags as string[]).slice(0, 10) : [];
+      if (pubMode === "publish" && assetImages.length === 0 && !pubBodyText.trim()) {
+        return sendError(res, 400, "没有可发布的内容（无图片且正文为空）");
+      }
+      try {
+        const result = await publishNoteViaCreator({
+          title: pubTitle || "未命名笔记",
+          body: pubBodyText,
+          tags: pubTags,
+          images: assetImages.map((f) => `data:image/png;base64,${f.toString("base64")}`),
+          mode: pubMode,
+        });
+        if (!result.ok && result.message === "NEED_CONNECT") {
+          return sendError(res, 409, "请先在「账号设置 → 数据自动同步」扫码连接你的小红书号");
+        }
+        send(res, 200, result);
+      } catch (err) {
+        sendError(res, 409, err instanceof Error ? err.message : "自动发布失败");
+      }
+      return;
+    }
+
+    // 评论分析：登录态采集笔记评论区并本地分析（不消耗生成额度）
+    if (method === "GET" && pathname === "/api/xhs/comments") {
+      authUser(req);
+      const noteId = url.searchParams.get("noteId") ?? "";
+      if (!/^[0-9a-f]{24}$/.test(noteId)) {
+        return sendError(res, 400, "无效的笔记 ID");
+      }
+      try {
+        const comments = await collectNoteComments(noteId);
+        const { analyzeComments } = await import("../src/domain/xhs/comments");
+        send(res, 200, { analysis: analyzeComments(comments) });
+      } catch (err) {
+        sendError(res, 409, err instanceof Error ? err.message : "评论采集失败");
+      }
+      return;
+    }
+
+    // 服务端渲染：封面 / 排版方案 → 3:4 PNG（登录即可用，纯本地渲染不消耗生成额度）
+    if (method === "POST" && pathname === "/api/render") {
+      authUser(req);
+      const body = await readJson(req);
+      let payload;
+      try {
+        payload = parseRenderPayload(body);
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : "无效的渲染输入");
+      }
+      try {
+        const images = await renderPayload(payload);
+        send(res, 200, { images });
+      } catch (err) {
+        sendError(res, 500, `渲染失败：${err instanceof Error ? err.message : "未知错误"}`);
+      }
+      return;
+    }
+
+    // xhs-* 工具族：统一入口，服务端鉴权 + 扣额度
+    const toolMatch = pathname.match(/^\/api\/tools\/([a-z-]+)$/);
+    if (method === "POST" && toolMatch) {
+      const toolId = toolMatch[1];
+      if (!isToolId(toolId)) {
+        return sendError(res, 404, "未知工具");
+      }
+      const user = authUser(req);
+      const plan = user.plan as Plan;
+      const body = await readJson(req);
+      // 免费版回退本地引擎执行（不扣额度）；付费用户走官方模型池
+      const useOfficial = plan !== "free";
+      if (useOfficial && quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
+        return sendError(res, 402, "生成额度已用完，请升级套餐");
+      }
+      let call: ToolCall;
+      try {
+        call = parseToolCall(toolId, body.input);
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : "无效的工具输入");
+      }
+      const provider = useOfficial ? new PoolProvider(plan, body.model) : LOCAL_PROVIDER;
+      const result = await provider.runTool(call);
+      if (useOfficial) incrementGenerateCount(user.id);
+      send(res, 200, { result, usage: userPayload(findUserById(user.id)!) });
+      return;
+    }
+
+    // AI 爆款案例拆解（从热榜或输入文本/链接提炼结构）
+    if (method === "POST" && pathname === "/api/cases/extract") {
+      const user = authUser(req);
+      const body = await readJson(req);
+      const title = String(body.title ?? "").trim();
+      const content = String(body.content ?? "").trim();
+      const categoryLabel = String(body.categoryLabel ?? "小红书爆款").trim();
+      const sourceUrl = String(body.sourceUrl ?? "").trim();
+      const authorName = String(body.authorName ?? "").trim();
+      const heatScore = Number(body.heatScore ?? 88);
+
+      if (!title && !content) {
+        return sendError(res, 400, "标题或正文内容不能为空");
+      }
+
+      const plan = user.plan as Plan;
+      if (plan === "free" || getPoolModels().length === 0) {
+        // 免费版或未配置官方模型：降级使用本地确定性拆解
+        const extracted = (await import("../src/domain/case")).extractCaseLocal({
+          title: title || content.slice(0, 30),
+          body: content,
+          categoryLabel,
+          heatScore,
+          sourceUrl,
+          authorName,
+        });
+        send(res, 200, { caseTemplate: extracted });
+        return;
+      }
+
+      try {
+        const EXTRACT_SYSTEM = `你是小红书内容爆款结构拆解专家。请深度分析提供的小红书笔记，提炼出可复用的文案骨架模板。
+只输出严格合法的 JSON，不要输出任何其它字符或 Markdown 代码块以外的内容：
+{
+  "name": "结构命名（如：痛点反转型/平价避坑型/保姆级干货型，4-8字）",
+  "description": "一句话说明这个结构的核心逻辑与适用场景",
+  "hook": "黄金3秒开头钩子模板，必须包含 {product} 或 {audience} 占位符",
+  "outline": ["· 步骤一：...", "· 步骤二：...", "· 步骤三：...", "· 步骤四：..."],
+  "writingTips": "针对该结构的写作与语气技巧（如口语化、短句交错、评论区互动话术）",
+  "why": "深度剖析为什么这篇笔记能爆（用户心理、停留动机、互动触发点）",
+  "reusable": "提炼 1-2 条最核心的可迁移复用规律",
+  "avoid": "提醒 1-2 个使用该结构容易踩雷的误区",
+  "goals": ["种草", "教程"]
+}
+要求：
+1. hook 必须包含 {product}（代表产品/主题）或 {audience}（代表目标人群）占位符。
+2. outline 为 3-5 个段落步骤，每条以 '· ' 开头。
+3. goals 只能在 ["种草", "教程", "避坑", "测评", "清单", "探店", "经验分享"] 中选择 1-3 个。`;
+
+        const provider = new PoolProvider(plan, undefined);
+        const chatPrompt = `请拆解这篇小红书笔记：
+【标题】：${title}
+【正文/描述】：${content || "（无详细正文，请依据爆款标题与赛道属性进行深度骨架提炼）"}
+【分类赛道】：${categoryLabel}`;
+
+        const rawResult = await (provider as any).chat([
+          { role: "system", content: EXTRACT_SYSTEM },
+          { role: "user", content: chatPrompt },
+        ]);
+        const jsonHelper = await import("../src/providers/json");
+        const parsed = jsonHelper.extractJson(rawResult) as Record<string, unknown> | null;
+        if (!parsed || !parsed.name || !parsed.hook) {
+          throw new Error("模型返回结构不完整");
+        }
+
+        const outlineArr = jsonHelper.asStringArray(parsed.outline);
+        const goalsArr = jsonHelper.asStringArray(parsed.goals);
+        const generatedCase: CaseTemplate = {
+          id: `extracted-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          name: String(parsed.name).trim(),
+          description: String(parsed.description || "爆款结构提炼").trim(),
+          exampleTitle: title || "爆款示例",
+          track: categoryLabel,
+          hook: String(parsed.hook).trim(),
+          outline: outlineArr.length > 0 ? outlineArr : ["· 步骤一：痛点引入", "· 步骤二：核心解法", "· 步骤三：行动建议"],
+          writingTips: String(parsed.writingTips || "短句交错，口语化表达").trim(),
+          why: String(parsed.why || "直击痛点，高共鸣").trim(),
+          reusable: String(parsed.reusable || "痛点+解法三段式").trim(),
+          avoid: String(parsed.avoid || "避免夸大宣传").trim(),
+          goals: (goalsArr.length > 0 ? goalsArr : ["种草"]) as any,
+          heat: Math.min(100, Math.max(70, Math.round(heatScore > 1000 ? 90 + Math.log10(heatScore) : heatScore))),
+          builtin: false,
+          sourceTitle: title,
+          sourceUrl,
+          sourceAuthor: authorName,
+          sourceHeat: heatScore,
+        };
+
+        send(res, 200, { caseTemplate: generatedCase });
+        return;
+      } catch (extractErr) {
+        // 大模型提取失败时无缝降级为本地规则提炼，保证业务不中断
+        const fallback = (await import("../src/domain/case")).extractCaseLocal({
+          title: title || content.slice(0, 30),
+          body: content,
+          categoryLabel,
+          heatScore,
+          sourceUrl,
+          authorName,
+        });
+        send(res, 200, { caseTemplate: fallback });
+        return;
+      }
+    }
+
+    // 创建订单（真实环境：对接支付下单，返回支付链接与通道参数）
+    if (method === "POST" && pathname === "/api/billing/checkout") {
+      const user = authUser(req);
+      const body = await readJson(req);
+      const plan = String(body.plan ?? "") as Plan;
+      if (!isPurchasablePlan(plan)) {
+        return sendError(res, 400, "该套餐暂不支持购买");
+      }
+      const period = String(body.period ?? "monthly");
+      if (!isBillingPeriod(period)) {
+        return sendError(res, 400, "无效的订阅周期");
+      }
+      const channel = String(body.channel ?? "wechat");
+      const orderId = newOrderId();
+      const amount = getPeriod(period).priceCents;
+      const expireAt = Date.now() + 30 * 60 * 1000;
+      createOrderWithDetails(orderId, user.id, plan, amount, "CNY", channel, expireAt);
+      cancelExpiredOrders();
+      send(res, 200, {
+        orderId,
+        amount,
+        currency: "CNY",
+        status: "pending",
+        channel,
+        expireAt,
+        message: "订单创建成功",
+      });
+      return;
+    }
+
+    // 生成收银台支付二维码 / 调起参数（微信支付 / 支付宝 / 沙箱）
+    if (method === "POST" && pathname === "/api/billing/create-pay") {
+      const user = authUser(req);
+      const body = await readJson(req);
+      const orderId = String(body.orderId ?? "");
+      const channel = String(body.channel ?? "wechat");
+      const order = findOrder(orderId);
+      if (!order || order.user_id !== user.id) {
+        return sendError(res, 404, "订单不存在");
+      }
+      if (order.status === "paid") {
+        return sendError(res, 409, "订单已支付");
+      }
+      if (order.status === "expired" || (order.expire_at && order.expire_at < Date.now())) {
+        return sendError(res, 400, "订单已超时失效，请重新发起下单");
+      }
+
+      const qrCodeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220"><rect width="220" height="220" fill="#ffffff"/><rect x="15" y="15" width="190" height="190" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/><text x="110" y="65" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="14" font-weight="700" text-anchor="middle" fill="#0f172a">${channel === "alipay" ? "支付宝安全扫码" : "微信安全扫码"}</text><text x="110" y="105" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="24" font-weight="900" text-anchor="middle" fill="#e11d48">¥${(order.amount / 100).toFixed(2)}</text><text x="110" y="145" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="11" text-anchor="middle" fill="#64748b">${order.id}</text><text x="110" y="175" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="11" text-anchor="middle" fill="#94a3b8">支持扫码或下方模拟支付</text></svg>`;
+      const qrCodeUrl = `data:image/svg+xml;utf8,${encodeURIComponent(qrCodeSvg)}`;
+
+      send(res, 200, {
+        orderId,
+        amount: order.amount,
+        channel,
+        qrCodeUrl,
+        payUrl: `https://pay.rednote.studio/gateway/${orderId}?channel=${channel}`,
+        expireAt: order.expire_at,
+      });
+      return;
+    }
+
+    // 订单状态轮询（前端收银台扫码后轮询）
+    const orderQueryMatch = pathname.match(/^\/api\/billing\/orders\/([A-Z0-9-]+)$/);
+    if (method === "GET" && orderQueryMatch) {
+      const user = authUser(req);
+      const orderId = orderQueryMatch[1];
+      const order = findOrder(orderId);
+      if (!order || order.user_id !== user.id) {
+        return sendError(res, 404, "订单不存在");
+      }
+      send(res, 200, { order });
+      return;
+    }
+
+    // 支付网关 Webhook 异步回调（支持防重入与幂等履约）
+    if (method === "POST" && pathname === "/api/billing/webhook") {
+      const body = await readJson(req);
+      const orderId = String(body.orderId ?? "");
+      const tradeNo = String(body.tradeNo ?? ("TRD-" + newToken().slice(0, 12)));
+      const order = findOrder(orderId);
+      if (!order) return sendError(res, 404, "订单不存在");
+      if (order.status === "paid") {
+        return send(res, 200, { ok: true, message: "订单已完成履约，无需重复处理" });
+      }
+      markOrderPaidWithTradeNo(orderId, tradeNo);
+      const oldSub = latestActiveSubscription(order.user_id);
+      const periodMonths = 1;
+      const now = Date.now();
+      if (oldSub && oldSub.plan === order.plan) {
+        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), periodMonths));
+      } else {
+        if (oldSub) expireSubscription(oldSub.id);
+        createSubscription(order.user_id, order.plan, expiresFrom(now, periodMonths));
+      }
+      setUserPlan(order.user_id, order.plan);
+      setGenerateCount(order.user_id, 0);
+      send(res, 200, { ok: true, orderId, tradeNo, message: "Webhook 履约成功" });
+      return;
+    }
+
+    // 支付回调（真实环境：由支付网关 webhook 调用并验签）
+    if (method === "POST" && pathname === "/api/billing/pay") {
+      const user = authUser(req);
+      const body = await readJson(req);
+      const orderId = String(body.orderId ?? "");
+      const order = findOrder(orderId);
+      if (!order || order.user_id !== user.id) {
+        return sendError(res, 404, "订单不存在");
+      }
+      if (order.status === "paid") {
+        return sendError(res, 409, "订单已支付");
+      }
+      markOrderPaid(orderId);
+      const oldSub = latestActiveSubscription(user.id);
+      if (oldSub) expireSubscription(oldSub.id);
+      createSubscription(user.id, order.plan, Date.now() + SUB_PERIOD_MS);
+      setUserPlan(user.id, order.plan);
+      setGenerateCount(user.id, 0);
+      send(res, 200, {
+        user: userPayload(findUserById(user.id)!),
+        orderId,
+        message: "支付成功（演示），订阅已开通",
+      });
+      return;
+    }
+
+    // 订阅（模拟支付：点击即付费成功，未接支付 SDK）
+    if (method === "POST" && pathname === "/api/billing/subscribe") {
+      const user = authUser(req);
+      const body = await readJson(req);
+      const plan = String(body.plan ?? "") as Plan;
+      if (!isPurchasablePlan(plan)) {
+        return sendError(res, 400, "该套餐暂不支持购买");
+      }
+      const period = String(body.period ?? "monthly");
+      if (!isBillingPeriod(period)) {
+        return sendError(res, 400, "无效的订阅周期");
+      }
+      const orderId = newOrderId();
+      createOrder(orderId, user.id, plan, getPeriod(period).priceCents, "CNY");
+      markOrderPaid(orderId);
+      const oldSub = latestActiveSubscription(user.id);
+      const now = Date.now();
+      if (oldSub && oldSub.plan === plan) {
+        // 同套餐续费：从现有到期时间顺延，剩余天数不浪费
+        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), getPeriod(period).months));
+      } else {
+        if (oldSub) expireSubscription(oldSub.id);
+        createSubscription(user.id, plan, expiresFrom(now, getPeriod(period).months));
+      }
+      setUserPlan(user.id, plan);
+      setGenerateCount(user.id, 0);
+      send(res, 200, {
+        user: userPayload(findUserById(user.id)!),
+        orderId,
+        simulated: true,
+        message: "订阅已开通（模拟支付，未发生真实扣款）",
+      });
+      return;
+    }
+
+    // ---- 团队协作与审核（Team 功能） ----
+
+    if (method === "POST" && pathname === "/api/teams") {
+      const user = authUser(req);
+      teamGuard(user);
+      const body = await readJson(req);
+      const name = String(body.name ?? "").trim();
+      if (!name) return sendError(res, 400, "团队名称不能为空");
+      send(res, 200, { team: createTeam(name, user.id) });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/teams") {
+      const user = authUser(req);
+      teamGuard(user);
+      send(res, 200, { teams: listTeamsByUser(user.id) });
+      return;
+    }
+
+    const membersMatch = pathname.match(/^\/api\/teams\/(\d+)\/members$/);
+    if (method === "POST" && membersMatch) {
+      const user = authUser(req);
+      teamGuard(user);
+      const teamId = Number(membersMatch[1]);
+      if (!isTeamAdmin(teamId, user.id)) {
+        return sendError(res, 403, "只有管理员能添加成员");
+      }
+      const body = await readJson(req);
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const target = findUserByEmail(email);
+      if (!target) return sendError(res, 404, "用户不存在（需先注册）");
+      addMember(teamId, target.id, "member");
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    if (method === "GET" && membersMatch) {
+      const user = authUser(req);
+      teamGuard(user);
+      const teamId = Number(membersMatch[1]);
+      if (!findMember(teamId, user.id)) {
+        return sendError(res, 403, "非团队成员");
+      }
+      send(res, 200, { members: listMembers(teamId) });
+      return;
+    }
+
+    // 团队共享内容
+    const teamNotesMatch = pathname.match(/^\/api\/teams\/(\d+)\/notes$/);
+    if (method === "POST" && teamNotesMatch) {
+      const user = authUser(req);
+      teamGuard(user);
+      const teamId = Number(teamNotesMatch[1]);
+      if (!findMember(teamId, user.id)) {
+        return sendError(res, 403, "非团队成员");
+      }
+      const body = await readJson(req);
+      const title = String(body.title ?? "").trim();
+      const bodyText = String(body.body ?? "").trim();
+      if (!title || !bodyText) {
+        return sendError(res, 400, "标题和内容不能为空");
+      }
+      const tags = Array.isArray(body.tags)
+        ? body.tags.filter((t): t is string => typeof t === "string")
+        : [];
+      const note = createTeamNote(teamId, user.id, {
+        title,
+        body: bodyText,
+        tags,
+        track: String(body.track ?? ""),
+        goal: String(body.goal ?? ""),
+        coverText: String(body.coverText ?? ""),
+      });
+      send(res, 200, { note });
+      return;
+    }
+
+    if (method === "GET" && teamNotesMatch) {
+      const user = authUser(req);
+      teamGuard(user);
+      const teamId = Number(teamNotesMatch[1]);
+      if (!findMember(teamId, user.id)) {
+        return sendError(res, 403, "非团队成员");
+      }
+      send(res, 200, { notes: listTeamNotes(teamId) });
+      return;
+    }
+
+    // ---- 管理后台 ----
+
+    if (method === "POST" && pathname === "/api/admin/login") {
+      const body = await readJson(req);
+      if (String(body.password ?? "") !== ADMIN_PASSWORD) {
+        return sendError(res, 401, "管理密码错误");
+      }
+      const token = newToken();
+      adminTokens.add(token);
+      send(res, 200, { token });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/admin/stats") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      send(res, 200, {
+        users: countUsers(),
+        paidUsers: countPaidUsers(),
+        orders: countOrders(),
+        revenue: totalRevenue(),
+      });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/admin/users") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const users = listUsers().map((u) => {
+        const sub = latestActiveSubscription(u.id);
+        return {
+          id: u.id,
+          email: u.email,
+          plan: u.plan,
+          generateCount: u.generate_count,
+          createdAt: u.created_at,
+          subscriptionExpiresAt: sub ? sub.expires_at : null,
+        };
+      });
+      send(res, 200, { users });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/admin/xhs/status") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      send(res, 200, await getXhsLoginStatus());
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/admin/xhs/login-qr") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      send(res, 200, await getXhsLoginQrCode());
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/admin/hot-posts/sync") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      send(res, 200, await syncHotPosts());
+      return;
+    }
+
+    const planMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/plan$/);
+    if (method === "POST" && planMatch) {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const id = Number(planMatch[1]);
+      const body = await readJson(req);
+      const plan = String(body.plan ?? "");
+      if (!VALID_PLANS.includes(plan as Plan)) {
+        return sendError(res, 400, "无效的套餐");
+      }
+      setUserPlan(id, plan);
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    const quotaMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/quota$/);
+    if (method === "POST" && quotaMatch) {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const id = Number(quotaMatch[1]);
+      const body = await readJson(req);
+      const count = Number(body.count ?? 0);
+      if (!Number.isFinite(count) || count < 0) {
+        return sendError(res, 400, "无效的额度");
+      }
+      setGenerateCount(id, count);
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    // ---- 官方模型 API 池管理（后台） ----
+    if (method === "GET" && pathname === "/api/admin/model-apis") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const apis = listModelApis().map((a) => ({
+        ...a,
+        apiKey: a.apiKey ? `${a.apiKey.slice(0, 6)}…` : "",
+      }));
+      send(res, 200, { apis });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/admin/model-apis") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const body = await readJson(req);
+      const name = String(body.name ?? "").trim();
+      const baseUrl = String(body.baseUrl ?? "").trim();
+      const models = Array.isArray(body.models)
+        ? (body.models as unknown[]).map((x) => String(x).trim()).filter(Boolean)
+        : String(body.models ?? "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+      if (!name || !baseUrl || models.length === 0) {
+        return sendError(res, 400, "名称、接口地址、模型列表均必填");
+      }
+      const api = createModelApi({
+        name,
+        baseUrl,
+        apiKey: String(body.apiKey ?? "").trim(),
+        models,
+        enabled: body.enabled !== false,
+      });
+      send(res, 200, { api });
+      return;
+    }
+
+    const modelApiCheckMatch = pathname.match(/^\/api\/admin\/model-apis\/(\d+)\/check$/);
+    if (method === "POST" && modelApiCheckMatch) {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const api = await checkModelApi(Number(modelApiCheckMatch[1]));
+      if (!api) return sendError(res, 404, "接口不存在");
+      send(res, 200, { api: { ...api, apiKey: api.apiKey ? `${api.apiKey.slice(0, 6)}…` : "" } });
+      return;
+    }
+
+    const modelApiMatch = pathname.match(/^\/api\/admin\/model-apis\/(\d+)$/);
+    if (modelApiMatch) {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const id = Number(modelApiMatch[1]);
+      if (method === "PUT" || method === "POST") {
+        const body = await readJson(req);
+        const patch: Record<string, unknown> = {};
+        if (body.name !== undefined) patch.name = String(body.name);
+        if (body.baseUrl !== undefined) patch.baseUrl = String(body.baseUrl);
+        if (body.apiKey !== undefined && String(body.apiKey).trim() !== "" && !String(body.apiKey).includes("…")) {
+          patch.apiKey = String(body.apiKey);
+        }
+        if (body.models !== undefined) {
+          patch.models = Array.isArray(body.models)
+            ? (body.models as unknown[]).map((x) => String(x).trim()).filter(Boolean)
+            : String(body.models).split(",").map((s) => s.trim()).filter(Boolean);
+        }
+        if (body.enabled !== undefined) patch.enabled = Boolean(body.enabled);
+        const api = updateModelApi(id, patch);
+        if (!api) return sendError(res, 404, "接口不存在");
+        send(res, 200, { api: { ...api, apiKey: api.apiKey ? `${api.apiKey.slice(0, 6)}…` : "" } });
+        return;
+      }
+      if (method === "DELETE") {
+        const ok = deleteModelApi(id);
+        if (!ok) return sendError(res, 404, "接口不存在");
+        send(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (method === "POST" && pathname === "/api/admin/model-apis/check-all") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const total = await checkAllModelApis();
+      send(res, 200, { checked: total });
+      return;
+    }
+
+    sendError(res, 404, "接口不存在");
+  } catch (err) {
+    const status =
+      err instanceof Error && "status" in err
+        ? (err as Error & { status: number }).status
+        : 500;
+    const message = err instanceof Error ? err.message : "服务器错误";
+    sendError(res, status, message);
+  }
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    sendError(res, 500, err instanceof Error ? err.message : "服务器错误");
+  });
+});
+
+const stopHotPostScheduler = startHotPostScheduler();
+
+/** 停止定时任务和内置浏览器后退出进程。 */
+async function shutdown(): Promise<void> {
+  stopHotPostScheduler();
+  await closeXhsBrowser().catch(() => undefined);
+  server.close(() => process.exit(0));
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+
+server.listen(PORT, () => {
+  console.log(`Rednote Studio server listening on http://localhost:${PORT}`);
+  if (ADMIN_PASSWORD === "admin123") {
+    console.log("[warn] 使用默认管理密码 admin123，生产环境请设置 ADMIN_PASSWORD 环境变量");
+  }
+});

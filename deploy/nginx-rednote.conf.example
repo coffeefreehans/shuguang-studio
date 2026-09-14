@@ -1,0 +1,51 @@
+# Rednote Studio C 端上线 nginx 配置模板（放到 exportai-nginx 的 conf.d 目录）
+# 用法：
+#   1. 把 example.com 换成你的域名，DNS A 记录指向服务器
+#   2. cp 到 /opt/exportai/nginx/conf.d/rednote.conf
+#   3. certbot certonly --webroot -w /opt/exportai/certbot-webroot -d example.com --non-interactive --agree-tos -m admin@example.com
+#   4. docker exec exportai-nginx nginx -t && docker exec exportai-nginx nginx -s reload
+
+server {
+  listen 80;
+  server_name example.com;
+
+  location /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+  }
+
+  location / {
+    return 301 https://$host$request_uri;
+  }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name example.com;
+
+  ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header X-Content-Type-Options nosniff always;
+
+  # 运营后台不走 CDN 缓存与搜索引擎
+  location = /admin {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    allow 0.0.0.0/0;   # 建议改成办公室/家用 IP 白名单
+    deny all;
+  }
+
+  location / {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 120s;   # 工具执行与渲染可能超过 30s
+  }
+}
