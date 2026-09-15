@@ -192,7 +192,7 @@ export function AnalyticsPanel({ env, official, model }: {
               {result.rules.map((r) => <li key={r}>{r}</li>)}
             </ul>
             <p className="muted mt8" style={{ fontSize: 12 }}>
-              写入后，AI 工作台所有生成会自动带上这些已验证的经验。
+              写入后，工作台所有生成会自动带上这些已验证的经验。
             </p>
           </div>
         </>

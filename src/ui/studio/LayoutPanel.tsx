@@ -79,7 +79,7 @@ export function LayoutPanel({ env, official, model }: {
     const note = state.notes.find((n) => n.id === noteId);
     if (!note) return;
     const thumbs: string[] = [];
-    for (const item of images.slice(0, 6)) {
+    for (const item of images) {
       const thumb = await new Promise<string>((resolve) => {
         const img = new Image();
         img.onload = () => {
@@ -99,7 +99,7 @@ export function LayoutPanel({ env, official, model }: {
       apiSavePublishAssets(
         state.auth?.token ?? "",
         note.id,
-        images.slice(0, 6).map((item) => item.dataUrl),
+        images.map((item) => item.dataUrl),
       ).catch(() => undefined);
       dispatch({
         type: "updateNote",

@@ -16,8 +16,8 @@ import type { Page } from "./ui";
 import { PAGE_TITLES } from "./ui";
 
 const NAV: Array<{ page: Page; label: string; icon: typeof LayoutDashboard }> = [
-  { page: "dashboard", label: "工作台", icon: LayoutDashboard },
-  { page: "generate", label: "AI 工作台", icon: Sparkles },
+  { page: "dashboard", label: "首页", icon: LayoutDashboard },
+  { page: "generate", label: "工作台", icon: Sparkles },
   { page: "library", label: "内容库", icon: Library },
   { page: "publish", label: "发布中心", icon: Send },
   { page: "review", label: "数据复盘", icon: BarChart3 },

@@ -49,3 +49,14 @@ export function savingsPercent(meta: PeriodMeta): number {
 export function isPurchasablePlan(plan: string): boolean {
   return plan === "pro";
 }
+
+/** Stripe 收款价（美元/分）：约按 ¥1 ≈ $0.14 定价，后台可随汇率调整 */
+export const STRIPE_PRICES: Record<BillingPeriod, number> = {
+  monthly: 1390,   // $13.90 / 月
+  quarterly: 3490, // $34.90 / 季
+  yearly: 10990,   // $109.90 / 年
+};
+
+export function stripePriceCents(period: BillingPeriod): number {
+  return STRIPE_PRICES[period] ?? STRIPE_PRICES.monthly;
+}

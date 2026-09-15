@@ -7,7 +7,6 @@ import type { CoverPlan } from "../../domain/xhs/registry";
 import { StepHint } from "../StepHint";
 import { composeCoverRenderPlan } from "./renderPlan";
 import {
-  RenderGallery,
   RunError,
   useRender,
   useToolRun,
@@ -38,6 +37,9 @@ export function CoverPanel({ env, official, model }: {
   });
   const { rendering, renderError, images, render } = useRender();
   const [saveTarget, setSaveTarget] = useState("");
+  /** 封面候选画廊：每次渲染按风格累积，点选后保存选中的那张 */
+  const [candidates, setCandidates] = useState<Array<{ dataUrl: string; label: string }>>([]);
+  const [selectedCover, setSelectedCover] = useState(0);
 
   // 渲染完成后：预选保存目标（noteId 贯穿优先，标题匹配兜底）；不自动保存，等用户确认
   useEffect(() => {
@@ -57,11 +59,12 @@ export function CoverPanel({ env, official, model }: {
   }, [result]);
 
   function saveThumbToNote(noteId: string) {
-    if (!images || images.length === 0) return;
+    const pick = candidates[selectedCover];
+    if (!pick) return;
     const note = state.notes.find((n) => n.id === noteId);
     if (!note) return;
-    // 高清原图同步到服务端（自动发布用）；失败不影响本地缩略图保存
-    apiSavePublishAssets(state.auth?.token ?? "", noteId, images.map((img) => img.dataUrl))
+    // 选中的高清原图同步到服务端（自动发布用）；失败不影响本地缩略图保存
+    apiSavePublishAssets(state.auth?.token ?? "", noteId, [pick.dataUrl])
       .catch(() => undefined);
     const img = new Image();
     img.onload = () => {
@@ -75,17 +78,26 @@ export function CoverPanel({ env, official, model }: {
       });
       env.notify("封面已保存到「" + note.selectedTitle + "」");
     };
-    img.src = images[0].dataUrl;
+    img.src = pick.dataUrl;
   }
 
-  // 只渲染出图，不写笔记：保存必须由用户点「保存封面到这篇笔记」；主/副文案以输入框为准
+  // 只渲染出图，不写笔记：结果累积进候选画廊，点选后保存；主/副文案以输入框为准
   async function renderCover() {
     if (!result || !selected) return;
-    await render({
+    const imgs = await render({
       kind: "cover",
       title,
       plan: composeCoverRenderPlan(result, selected, headlineEdit, subEdit, title),
     });
+    if (!imgs || imgs.length === 0) return;
+    const label = selected.name;
+    const item = { dataUrl: imgs[0].dataUrl, label };
+    const idx = candidates.findIndex((c) => c.label === label);
+    const next = [...candidates];
+    if (idx >= 0) next[idx] = item;
+    else next.push(item);
+    setCandidates(next);
+    setSelectedCover(idx >= 0 ? idx : next.length - 1);
   }
 
   async function handleRun() {
@@ -104,9 +116,22 @@ export function CoverPanel({ env, official, model }: {
     <div>
       <div className="card card-pad">
         <h2 className="card-title">封面制作</h2>
+        <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
+          生成新封面并保存后，会替换这篇笔记的当前封面。
+        </p>
+        {(() => {
+          const boundId = (env.preset?.noteId as string) ?? "";
+          const bound = boundId ? state.notes.find((n) => n.id === boundId) : null;
+          if (!bound?.coverThumb) return null;
+          return (
+            <div className="mt8" style={{ background: "var(--surface-sunken, #f6f6f7)", borderRadius: 6, padding: "8px 12px", fontSize: 13 }}>
+              ✓ 这篇笔记已有封面，不重新生成则保留现有封面。
+            </div>
+          );
+        })()}
         <div className="field mt8">
-          <label htmlFor="cv-title">笔记标题 / 主题</label>
-          <input id="cv-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="从写作工具带入，或直接输入" />
+          <label htmlFor="cv-title">封面主文案</label>
+          <input id="cv-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`默认带入笔记标题「${(env.preset?.title as string) ?? ""}」`} />
         </div>
         <div className="grid grid-2 mt8">
           <div className="field">
@@ -116,8 +141,8 @@ export function CoverPanel({ env, official, model }: {
             </select>
           </div>
           <div className="field">
-            <label htmlFor="cv-text">已有封面文案（可选）</label>
-            <input id="cv-text" className="input" value={coverText} onChange={(e) => setCoverText(e.target.value)} placeholder="会在此基础上优化" />
+            <label htmlFor="cv-text">补充文案（可选）</label>
+            <input id="cv-text" className="input" value={coverText} onChange={(e) => setCoverText(e.target.value)} placeholder="想强调的卖点或补充信息" />
           </div>
         </div>
         <div className="mt12">
@@ -232,13 +257,65 @@ export function CoverPanel({ env, official, model }: {
                 onClick={renderCover}
               >
                 <Download size={16} aria-hidden />
-                {rendering ? "渲染中…" : "生成这张封面图（3:4 · 可下载）"}
+                {rendering
+                  ? "渲染中…"
+                  : `渲染这张封面图（${selected?.name ?? ""} · 3:4）`}
               </button>
               <RunError error={renderError} />
-              <RenderGallery images={images} notify={env.notify} />
+
+              {candidates.length > 0 && (
+                <div className="mt12">
+                  <div className="row-between">
+                    <span className="strong" style={{ fontSize: 13 }}>
+                      封面候选（点选一张，保存用它）
+                    </span>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      已累积 {candidates.length} 张 · 换风格再渲染会在这里追加
+                    </span>
+                  </div>
+                  <div className="row wrap mt8" style={{ gap: 10 }}>
+                    {candidates.map((c, i) => (
+                      <div
+                        key={c.label}
+                        role="radio"
+                        aria-checked={i === selectedCover}
+                        tabIndex={0}
+                        onClick={() => setSelectedCover(i)}
+                        onKeyDown={(e) => e.key === "Enter" && setSelectedCover(i)}
+                        style={{
+                          cursor: "pointer",
+                          textAlign: "center",
+                          padding: 6,
+                          borderRadius: 10,
+                          outline: i === selectedCover ? "2px solid var(--accent)" : "1px solid var(--border)",
+                          outlineOffset: 2,
+                        }}
+                      >
+                        <img
+                          src={c.dataUrl}
+                          alt={c.label}
+                          style={{ width: 108, height: 144, objectFit: "cover", borderRadius: 6, display: "block" }}
+                        />
+                        <div className="row-between" style={{ gap: 6, marginTop: 4 }}>
+                          <span className="muted" style={{ fontSize: 11 }}>{c.label}</span>
+                          <a
+                            href={c.dataUrl}
+                            download={`封面-${c.label}.png`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="muted"
+                            style={{ fontSize: 11 }}
+                          >
+                            下载
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {images && images.length > 0 && (
+            {candidates.length > 0 && (
               <div
                 className="mt12"
                 style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}
@@ -263,6 +340,7 @@ export function CoverPanel({ env, official, model }: {
                 <button
                   className="btn btn-primary"
                   disabled={!saveTarget}
+                  title="保存当前点选的封面"
                   onClick={() => saveThumbToNote(saveTarget)}
                 >
                   <Download size={16} aria-hidden />

@@ -25,6 +25,8 @@ export interface ToolMeta {
   name: string;
   tagline: string;
   stage: ToolStage;
+  /** 引擎定位：free = 规则引擎全程免费；ai = 必须大模型（免费不可用）；free+ai = 免费规则版可用、套餐走 AI 增强 */
+  engine: "free" | "ai" | "free+ai";
 }
 
 export const TOOL_STAGE_ORDER: ToolStage[] = ["总控", "策划", "创作", "制作", "增长"];

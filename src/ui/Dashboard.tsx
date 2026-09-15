@@ -48,14 +48,14 @@ export function Dashboard({
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">工作台</h1>
+          <h1 className="page-title">首页</h1>
           <p className="page-desc">
             账号「{profile.accountName}」· 赛道「{profile.contentTrack}」——从选题、生成到发布复盘的日常入口。
           </p>
         </div>
         <button className="btn btn-primary" onClick={() => onNavigate("generate")}>
           <Sparkles size={16} aria-hidden />
-          打开 AI 工作台
+          打开工作台
         </button>
       </div>
 

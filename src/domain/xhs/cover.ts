@@ -81,7 +81,7 @@ export function generateCoverPlan(input: CoverInput): CoverPlan {
     ? `${product}：${goalValueLine(input.goal)}`
     : goalValueLine(input.goal);
 
-  const headlineOptions = buildHeadlines(title, input.goal, existing);
+  const headlineOptions = buildHeadlines(title, existing);
   const subheadlines = [
     `亲测${input.track}｜真实体验`,
     "看完再决定，不踩雷",
@@ -136,53 +136,17 @@ function goalValueLine(goal: ContentGoal): string {
   }
 }
 
-function buildHeadlines(title: string, goal: ContentGoal, existing: string): string[] {
+function buildHeadlines(title: string, existing: string): string[] {
   const out: string[] = [];
   const push = (s: string) => {
     const clean = s.trim();
     if (clean && !out.includes(clean) && [...clean].length <= 12) out.push(clean);
   };
 
+  // 只用真实输入：封面文案 → 笔记标题（超长取前 10 字）；不再填充写死的短语库
   if (existing) push(existing);
   push(title.length <= 10 ? title : title.slice(0, 10));
 
-  switch (goal) {
-    case "种草":
-      push("真的值得入");
-      push("用了一个月");
-      push("优缺点全说");
-      break;
-    case "教程":
-      push("保姆级教程");
-      push("看这1篇就够");
-      push("从零开始");
-      break;
-    case "避坑":
-      push("别急着买");
-      push("5个坑别踩");
-      push("先看完这篇");
-      break;
-    case "测评":
-      push("深度测评");
-      push("谁更值得买");
-      push("数据说话");
-      break;
-    case "清单":
-      push("照着抄就行");
-      push("闭眼入清单");
-      push("建议收藏");
-      break;
-    case "探店":
-      push("值得排队吗");
-      push("人均只要XX");
-      push("真实体验");
-      break;
-    case "经验分享":
-      push("我的真实经验");
-      push("30天变化");
-      push("踩坑总结");
-      break;
-  }
   return out.slice(0, 5);
 }
 

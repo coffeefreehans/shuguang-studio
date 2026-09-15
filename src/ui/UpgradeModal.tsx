@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, X } from "lucide-react";
 import type { Plan } from "../domain/types";
 import { PLAN_LABELS } from "../domain/types";
@@ -9,13 +9,10 @@ import {
   type PeriodMeta,
 } from "../domain/billing";
 import {
-  apiCheckout,
-  apiCreatePay,
   apiEnabled,
-  apiGetOrder,
-  apiSubscribe,
-  apiTriggerWebhook,
+  apiStripeCheckout,
 } from "../api/client";
+import { stripePriceCents } from "../domain/billing";
 import { useStore } from "../store/store";
 import { BILLING_ENABLED, DEPLOYMENT_MODE } from "../config";
 
@@ -36,85 +33,30 @@ function yuan(cents: number): string {
 export function UpgradeModal({
   current,
   onClose,
-  notify,
 }: {
   current: Plan;
   onClose: () => void;
-  notify: (msg: string) => void;
 }) {
-  const { state, dispatch } = useStore();
+  const { state } = useStore();
   const [period, setPeriod] = useState<PeriodMeta>(PRO_PERIODS[0]);
-  const [channel, setChannel] = useState<"wechat" | "alipay" | "mock">("wechat");
-  const [payInfo, setPayInfo] = useState<{
-    orderId: string;
-    qrCodeUrl: string;
-    channel: string;
-    expireAt?: number;
-  } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const canSubscribe = apiEnabled && !!state.auth;
 
-  // 轮询订单支付状态
-  useEffect(() => {
-    if (!payInfo?.orderId || !state.auth?.token) return;
-    const token = state.auth.token;
-    const timer = setInterval(async () => {
-      try {
-        const res = await apiGetOrder(token, payInfo.orderId);
-        if (res.order.status === "paid") {
-          clearInterval(timer);
-          dispatch({ type: "setPlan", plan: "pro" });
-          dispatch({ type: "setGenerate", count: 0 });
-          notify("恭喜，已成功开通 Pro 专业版！");
-          onClose();
-        }
-      } catch {}
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [payInfo?.orderId, state.auth?.token, dispatch, notify, onClose]);
-
-  async function startPay() {
+  async function startStripeCheckout() {
     if (!canSubscribe || !state.auth) return;
     setError("");
     setLoading(true);
     try {
-      if (channel === "mock") {
-        // 沙箱体验通道
-        const res = await apiSubscribe(state.auth.token, "pro", period.id);
-        dispatch({ type: "setPlan", plan: res.user.plan });
-        dispatch({ type: "setGenerate", count: res.user.generateCount });
-        notify(res.message);
-        onClose();
-        return;
-      }
-      // 商业网关订单流程
-      const order = await apiCheckout(state.auth.token, "pro", period.id, channel);
-      const pay = await apiCreatePay(state.auth.token, order.orderId, channel);
-      setPayInfo({
-        orderId: pay.orderId,
-        qrCodeUrl: pay.qrCodeUrl,
-        channel: pay.channel,
-        expireAt: pay.expireAt,
+      const res = await apiStripeCheckout(state.auth.token, {
+        plan: "pro",
+        period: period.id,
       });
+      window.location.href = res.url;
     } catch (e) {
       setError(e instanceof Error ? e.message : "发起支付失败");
-    } finally {
       setLoading(false);
-    }
-  }
-
-  async function simulateSuccess() {
-    if (!payInfo?.orderId || !state.auth?.token) return;
-    try {
-      await apiTriggerWebhook(state.auth.token, payInfo.orderId);
-      dispatch({ type: "setPlan", plan: "pro" });
-      dispatch({ type: "setGenerate", count: 0 });
-      notify("模拟支付成功，订阅已激活！");
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "履约异常");
     }
   }
 
@@ -131,7 +73,7 @@ export function UpgradeModal({
         <p className="muted" style={{ fontSize: 13 }}>
           当前运行模式：{DEPLOYMENT_MODE === "cloud" ? "云端" : "Community 自部署"}。
           {canSubscribe
-            ? " 已登录，选择周期点击即开通（模拟支付）。"
+            ? " 已登录，选择周期后通过 Stripe 完成支付。"
             : " 订阅能力由云端版提供。"}
         </p>
 
@@ -198,7 +140,7 @@ export function UpgradeModal({
           </table>
         </div>
 
-        {/* 支付方式与收银台 */}
+        {/* Stripe 支付 */}
         <div className="mt16">
           {canSubscribe ? (
             <>
@@ -208,70 +150,18 @@ export function UpgradeModal({
                 </div>
               )}
 
-              {!payInfo ? (
-                <>
-                  <div className="field" style={{ marginBottom: 12 }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 6 }}>
-                      选择支付方式
-                    </label>
-                    <div className="pill-group">
-                      <button
-                        type="button"
-                        className={`pill ${channel === "wechat" ? "active" : ""}`}
-                        onClick={() => setChannel("wechat")}
-                      >
-                        微信支付
-                      </button>
-                      <button
-                        type="button"
-                        className={`pill ${channel === "alipay" ? "active" : ""}`}
-                        onClick={() => setChannel("alipay")}
-                      >
-                        支付宝
-                      </button>
-                      <button
-                        type="button"
-                        className={`pill ${channel === "mock" ? "active" : ""}`}
-                        onClick={() => setChannel("mock")}
-                      >
-                        沙箱一键开通
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    className="btn btn-primary btn-block"
-                    onClick={startPay}
-                    disabled={loading}
-                  >
-                    {loading
-                      ? "生成收银台中…"
-                      : channel === "mock"
-                        ? `沙箱一键开通 Pro · ¥${yuan(period.priceCents)}`
-                        : `立即支付 ¥${yuan(period.priceCents)} (${channel === "alipay" ? "支付宝" : "微信支付"})`}
-                  </button>
-                </>
-              ) : (
-                <div className="card card-pad" style={{ textAlign: "center", background: "var(--surface-sunken)" }}>
-                  <h3 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 8px" }}>
-                    {channel === "alipay" ? "请使用支付宝扫码" : "请使用微信扫码"}
-                  </h3>
-                  <div style={{ margin: "12px auto", width: 220, height: 220, background: "#fff", padding: 8, borderRadius: 12, border: "1px solid var(--border)" }}>
-                    <img src={payInfo.qrCodeUrl} alt="支付二维码" style={{ width: "100%", height: "100%" }} />
-                  </div>
-                  <p className="muted" style={{ fontSize: 12, margin: "4px 0 12px" }}>
-                    订单号：{payInfo.orderId} · 扫码后系统将自动完成履约
-                  </p>
-                  <div className="row" style={{ gap: 8, justifyContent: "center" }}>
-                    <button className="btn btn-sm" onClick={() => setPayInfo(null)}>
-                      切换其他方式
-                    </button>
-                    <button className="btn btn-sm btn-primary" onClick={simulateSuccess}>
-                      测试：模拟支付回调完成
-                    </button>
-                  </div>
-                </div>
-              )}
+              <button
+                className="btn btn-primary btn-block"
+                onClick={startStripeCheckout}
+                disabled={loading}
+              >
+                {loading
+                  ? "正在跳转 Stripe 收银台…"
+                  : "前往 Stripe 支付 Pro · $" + (stripePriceCents(period.id) / 100).toFixed(2) + "（" + period.label + "）"}
+              </button>
+              <p className="muted mt8" style={{ fontSize: 12, textAlign: "center" }}>
+                跳转至 Stripe 托管收银台完成卡支付，支付成功后自动回到本站开通订阅。
+              </p>
             </>
           ) : (
             <button className="btn btn-primary btn-block" disabled>

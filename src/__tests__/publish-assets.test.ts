@@ -52,4 +52,10 @@ describe("发布资产存取", () => {
   it("decodeImageDataUrl 拒绝空数据", () => {
     expect(() => decodeImageDataUrl("data:image/png;base64,")).toThrow();
   });
+
+  it("排版 12 页上限内全量保存不丢页（自动发布依赖完整页数）", () => {
+    const twelve = Array.from({ length: 12 }, () => PNG); // 12 页为服务端渲染上限
+    expect(savePublishAssets(9, "note-12p", twelve)).toBe(12);
+    expect(loadPublishAssets(9, "note-12p")).toHaveLength(12);
+  });
 });

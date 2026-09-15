@@ -421,6 +421,20 @@ export function apiGetOrder(
   });
 }
 
+export function apiStripeCheckout(
+  token: string,
+  payload: { plan: string; period: string },
+): Promise<{ orderId: string; sessionId: string; url: string }> {
+  return request("/billing/stripe/checkout", { token, body: payload });
+}
+
+export function apiStripeVerify(
+  token: string,
+  sessionId: string,
+): Promise<{ user?: ApiUser; alreadyPaid?: boolean; message?: string }> {
+  return request("/billing/stripe/verify", { token, body: { sessionId } });
+}
+
 export function apiTriggerWebhook(
   token: string,
   orderId: string,

@@ -303,7 +303,7 @@ export function CalendarCard() {
               if (schedulable.length === 0) {
                 return (
                   <p className="muted" style={{ fontSize: 13 }}>
-                    没有可排期的笔记。排期针对「写完待发」的内容：先去 AI 工作台生成并保存笔记，再到这里规划发布日期。
+                    没有可排期的笔记。排期针对「写完待发」的内容：先去工作台生成并保存笔记，再到这里规划发布日期。
                   </p>
                 );
               }

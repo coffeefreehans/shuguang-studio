@@ -55,6 +55,7 @@ const LOCAL_PROVIDER = new LocalProvider();
 import { expiresFrom, getPeriod, isBillingPeriod, isPurchasablePlan } from "../src/domain/billing";
 import { parseRenderPayload, renderPayload } from "./render";
 import { isToolId } from "../src/providers/types";
+import { getToolMeta } from "../src/domain/xhs/registry";
 import type { ToolCall } from "../src/domain/xhs/registry";
 import {
   getHotPostRanking,
@@ -71,6 +72,8 @@ import {
 import { collectMyNoteStats, getCreatorLoginQr } from "./creatorCollector";
 import { publishNoteViaCreator } from "./creatorPublisher";
 import { loadPublishAssets, savePublishAssets } from "./publishAssets";
+import { createCheckoutSession, getStripeConfig, retrieveCheckoutSession } from "./stripe";
+import { stripePriceCents } from "../src/domain/billing";
 import {
   checkAllModelApis,
   checkModelApi,
@@ -944,8 +947,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const user = authUser(req);
       const plan = user.plan as Plan;
       const body = await readJson(req);
-      // 免费版回退本地引擎执行（不扣额度）；付费用户走官方模型池
-      const useOfficial = plan !== "free";
+      // 按工具引擎定位分流：
+      //   free    = 规则引擎全程免费（零额度）
+      //   free+ai = 免费版规则引擎执行；套餐用户走官方模型池 AI 生成
+      //   ai      = 必须大模型；套餐用户走池，免费用户回退本地规则引擎（流程可走，产出为模板级）
+      const engine = getToolMeta(toolId).engine;
+      const useOfficial =
+        (engine === "ai" || engine === "free+ai") && plan !== "free";
       if (useOfficial && quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
         return sendError(res, 402, "生成额度已用完，请升级套餐");
       }
@@ -1068,6 +1076,83 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
 
     // 创建订单（真实环境：对接支付下单，返回支付链接与通道参数）
+    // Stripe Checkout：创建托管收银台会话（未配置密钥时明确报错）
+    if (method === "POST" && pathname === "/api/billing/stripe/checkout") {
+      const stripe = getStripeConfig();
+      if (!stripe) {
+        return sendError(res, 501, "Stripe 支付尚未配置（缺少 STRIPE_SECRET_KEY），请联系管理员");
+      }
+      const user = authUser(req);
+      const body = await readJson(req);
+      const plan = String(body.plan ?? "") as Plan;
+      if (!isPurchasablePlan(plan)) {
+        return sendError(res, 400, "该套餐暂不支持购买");
+      }
+      const period = String(body.period ?? "monthly");
+      if (!isBillingPeriod(period)) {
+        return sendError(res, 400, "无效的订阅周期");
+      }
+      const orderId = newOrderId();
+      const amount = stripePriceCents(period);
+      const expireAt = Date.now() + 30 * 60 * 1000;
+      createOrderWithDetails(orderId, user.id, plan, amount, "USD", "stripe", expireAt);
+      const proto = String(req.headers["x-forwarded-proto"] || "http");
+      const origin = `${proto}://${req.headers.host || "localhost:8787"}`;
+      const session = await createCheckoutSession({
+        secretKey: stripe.secretKey,
+        productName: `薯光 Pro · ${getPeriod(period).label}`,
+        amountCents: amount,
+        orderId,
+        userId: user.id,
+        plan,
+        period,
+        successUrl: `${origin}/?stripe_success=1&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${origin}/`,
+      });
+      send(res, 200, { orderId, sessionId: session.id, url: session.url });
+      return;
+    }
+
+    // Stripe 回跳验证：前端从 success_url 返回后调用，服务端查会话并履约（幂等）
+    const stripeVerifyMatch = pathname.match(/^\/api\/billing\/stripe\/verify$/);
+    if (method === "POST" && stripeVerifyMatch) {
+      const stripe = getStripeConfig();
+      if (!stripe) {
+        return sendError(res, 501, "Stripe 支付尚未配置（缺少 STRIPE_SECRET_KEY），请联系管理员");
+      }
+      const user = authUser(req);
+      const body = await readJson(req);
+      const sessionId = String(body.sessionId ?? "").trim();
+      if (!sessionId) return sendError(res, 400, "缺少 sessionId");
+      const session = await retrieveCheckoutSession(stripe.secretKey, sessionId);
+      if (session.userId !== user.id) {
+        return sendError(res, 403, "会话归属校验失败");
+      }
+      const order = session.orderId ? findOrder(session.orderId) : undefined;
+      if (!order) return sendError(res, 404, "订单不存在");
+      if (order.status === "paid") {
+        return send(res, 200, { user: userPayload(findUserById(user.id)!), alreadyPaid: true });
+      }
+      if (session.paymentStatus !== "paid") {
+        return sendError(res, 402, "Stripe 会话尚未支付完成");
+      }
+      // 履约：订阅按周期顺延（1/3/12 个月）
+      markOrderPaidWithTradeNo(order.id, `stripe_${session.id}`);
+      const months = getPeriod(session.period && isBillingPeriod(session.period) ? session.period : "monthly").months;
+      const oldSub = latestActiveSubscription(order.user_id);
+      const now = Date.now();
+      if (oldSub && oldSub.plan === order.plan) {
+        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), months));
+      } else {
+        if (oldSub) expireSubscription(oldSub.id);
+        createSubscription(order.user_id, order.plan, expiresFrom(now, months));
+      }
+      setUserPlan(order.user_id, order.plan);
+      setGenerateCount(order.user_id, 0);
+      send(res, 200, { user: userPayload(findUserById(user.id)!), message: "支付成功，订阅已开通" });
+      return;
+    }
+
     if (method === "POST" && pathname === "/api/billing/checkout") {
       const user = authUser(req);
       const body = await readJson(req);

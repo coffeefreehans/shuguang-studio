@@ -13,7 +13,9 @@ describe("xhs-cover", () => {
 
   it("产出卖点、主文案与风格方案", () => {
     expect(plan.sellingPoint).toContain("防晒霜");
-    expect(plan.headlineOptions.length).toBeGreaterThanOrEqual(3);
+    // 写死短语库已移除：只有标题输入时，主文案候选就是标题本身
+    expect(plan.headlineOptions.length).toBeGreaterThanOrEqual(1);
+    expect(plan.headlineOptions).toContain("平价防晒怎么选");
     expect(plan.styles.length).toBeGreaterThanOrEqual(2);
     // 主文案不超过 12 字
     expect(plan.headlineOptions.every((h) => [...h].length <= 12)).toBe(true);

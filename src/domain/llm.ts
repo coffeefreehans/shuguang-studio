@@ -1,7 +1,7 @@
-export type LlmProvider = "local" | "openai";
+export type LlmProvider = "official" | "openai";
 
 export interface LlmConfig {
-  /** 自定义模型的调用方式 */
+  /** 模型来源：official = 套餐官方模型；openai = 自定义 OpenAI 兼容接口 */
   provider: LlmProvider;
   /** OpenAI 兼容接口地址 */
   baseUrl: string;
@@ -12,7 +12,7 @@ export interface LlmConfig {
 }
 
 export const DEFAULT_LLM_CONFIG: LlmConfig = {
-  provider: "local",
+  provider: "official",
   baseUrl: "",
   model: "",
   apiKey: "",

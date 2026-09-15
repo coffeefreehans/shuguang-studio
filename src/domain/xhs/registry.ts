@@ -77,17 +77,17 @@ export const TOOL_IDS: ToolId[] = [
 ];
 
 export const TOOLS: ToolMeta[] = [
-  { id: "buddy", name: "起号总控", tagline: "判断当前卡点，路由完整运营工作流", stage: "总控" },
-  { id: "positioning", name: "账号定位", tagline: "拆解赛道、人设与内容支柱，定长期方向", stage: "策划" },
-  { id: "hotspot", name: "热点选题", tagline: "挖掘趋势机会，生成高互动选题", stage: "策划" },
-  { id: "keywords", name: "关键词埋词", tagline: "布局搜索关键词，吃到搜索流量", stage: "策划" },
-  { id: "audit", name: "账号体检", tagline: "六维打分，定位增长卡点", stage: "策划" },
-  { id: "analytics", name: "笔记复盘", tagline: "拆解单篇数据，沉淀优化规律", stage: "策划" },
-  { id: "titles", name: "爆款标题", tagline: "批量出候选，评分筛选点击钩子", stage: "创作" },
-  { id: "writer", name: "笔记写作", tagline: "正文框架 + 成稿，适配内容模型", stage: "创作" },
-  { id: "cover", name: "封面制作", tagline: "提炼卖点，推荐视觉风格提点击", stage: "制作" },
-  { id: "layout", name: "图文排版", tagline: "拆多页结构，产出 3:4 排版方案", stage: "制作" },
-  { id: "imaging", name: "AI 配图", tagline: "插图/信息图提示词，系列视觉统一", stage: "制作" },
+  { engine: "free", id: "buddy", name: "起号总控", tagline: "判断当前卡点，路由完整运营工作流", stage: "总控" },
+  { engine: "ai", id: "positioning", name: "账号定位", tagline: "拆解赛道、人设与内容支柱，定长期方向", stage: "策划" },
+  { engine: "ai", id: "hotspot", name: "热点选题", tagline: "挖掘趋势机会，生成高互动选题", stage: "策划" },
+  { engine: "ai", id: "keywords", name: "关键词埋词", tagline: "布局搜索关键词，吃到搜索流量", stage: "策划" },
+  { engine: "free", id: "audit", name: "账号体检", tagline: "六维打分，定位增长卡点", stage: "策划" },
+  { engine: "free", id: "analytics", name: "笔记复盘", tagline: "拆解单篇数据，沉淀优化规律", stage: "策划" },
+  { engine: "ai", id: "titles", name: "爆款标题", tagline: "批量出候选，评分筛选点击钩子", stage: "创作" },
+  { engine: "ai", id: "writer", name: "笔记写作", tagline: "正文框架 + 成稿，适配内容模型", stage: "创作" },
+  { engine: "free+ai", id: "cover", name: "封面制作", tagline: "提炼卖点，推荐视觉风格提点击", stage: "制作" },
+  { engine: "free+ai", id: "layout", name: "图文排版", tagline: "拆多页结构，产出 3:4 排版方案", stage: "制作" },
+  { engine: "ai", id: "imaging", name: "AI 配图", tagline: "插图/信息图提示词，系列视觉统一", stage: "制作" },
 ];
 
 export function getToolMeta(id: ToolId): ToolMeta {

@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelConfig } from "../../server/provider";
 import { resolveModel } from "../../server/provider";
-import type { LlmConfig } from "../domain/llm";
 import { getProvider } from "../providers";
-
-const localConfig: LlmConfig = {
-  provider: "local",
-  baseUrl: "",
-  model: "",
-  apiKey: "",
-};
 
 const officialConfig: ModelConfig = {
   baseUrl: "https://example.com/v1",
@@ -18,10 +10,6 @@ const officialConfig: ModelConfig = {
 };
 
 describe("自定义模型 provider", () => {
-  it("允许免费使用本地生成器", () => {
-    expect(getProvider(localConfig).id).toBe("local");
-  });
-
   it("OpenAI 兼容接口缺少地址时给出明确错误", () => {
     expect(() =>
       getProvider({

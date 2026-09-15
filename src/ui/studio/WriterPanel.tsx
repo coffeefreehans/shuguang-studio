@@ -72,6 +72,41 @@ export function WriterPanel({ env, official, model }: {
 
   const compliance: ComplianceIssue[] = useMemo(() => checkCompliance(body), [body]);
 
+  /** 撰写方式：ai = AI 生成；manual = 手动撰写（不用 AI） */
+  const [writerMode, setWriterMode] = useState<"ai" | "manual">("ai");
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualBody, setManualBody] = useState("");
+  const [manualTags, setManualTags] = useState("");
+
+  function saveManual() {
+    if (!manualTitle.trim() || !manualBody.trim()) {
+      env.notify("标题和正文不能为空");
+      return;
+    }
+    const now = Date.now();
+    const note: Note = {
+      id: uid(),
+      track: profile.contentTrack,
+      goal,
+      topicTitle: manualTitle.trim(),
+      selectedTitle: manualTitle.trim(),
+      bodyText: manualBody,
+      tags: manualTags.split(/[,，]/).map((x) => x.trim()).filter(Boolean).slice(0, 10),
+      labels: ["手动创作"],
+      coverText: "",
+      commentGuide: "",
+      status: "draft",
+      accountId: state.activeProfileId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    dispatch({ type: "addNote", note });
+    setManualTitle("");
+    setManualBody("");
+    setManualTags("");
+    env.notify("已保存到内容库（草稿），可继续做封面、排版与发布");
+  }
+
     /** 确保当前笔记已入库；再次保存为更新（幂等），返回保存后的记录。 */
   function ensureSaved() {
     if (!result) return null;
@@ -202,6 +237,19 @@ function handleSave() {
         <p className="muted" style={{ fontSize: 13 }}>
           先出正文框架再成稿，适配小红书内容模型；可套用爆款案例骨架。
         </p>
+        <div className="field">
+          <label>撰写方式</label>
+          <div className="pill-group">
+            <button type="button" className={`pill ${writerMode === "ai" ? "active" : ""}`} onClick={() => setWriterMode("ai")}>
+              AI 生成
+            </button>
+            <button type="button" className={`pill ${writerMode === "manual" ? "active" : ""}`} onClick={() => setWriterMode("manual")}>
+              手动撰写（不用 AI）
+            </button>
+          </div>
+        </div>
+        {writerMode === "ai" && (
+        <>
         <div className="field mt8">
           <label htmlFor="wr-topic">选题</label>
           <input
@@ -266,9 +314,67 @@ function handleSave() {
         {batchError && (
           <div className="mt8 strong" style={{ color: "var(--danger)" }}>{batchError}</div>
         )}
+        </>
+        )}
+
+        {writerMode === "manual" && (
+          <>
+            <div className="field">
+              <label htmlFor="wr-m-title">标题（≤30 字）</label>
+              <input
+                id="wr-m-title"
+                className="input"
+                value={manualTitle}
+                maxLength={30}
+                onChange={(e) => setManualTitle(e.target.value)}
+                placeholder="例如：秋冬保湿不踩雷，干皮自救指南"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="wr-m-body">正文</label>
+              <textarea
+                id="wr-m-body"
+                className="textarea"
+                rows={10}
+                value={manualBody}
+                onChange={(e) => setManualBody(e.target.value)}
+                placeholder="手写正文内容…"
+              />
+            </div>
+            <div className="grid grid-2">
+              <div className="field">
+                <label htmlFor="wr-m-goal">内容目标</label>
+                <select id="wr-m-goal" className="select" value={goal} onChange={(e) => setGoal(e.target.value as ContentGoal)}>
+                  {GOALS.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="wr-m-tags">话题标签（逗号分隔）</label>
+                <input
+                  id="wr-m-tags"
+                  className="input"
+                  value={manualTags}
+                  onChange={(e) => setManualTags(e.target.value)}
+                  placeholder="例如：保湿, 干皮, 护肤"
+                />
+              </div>
+            </div>
+            <div className="row wrap mt12">
+              <button className="btn btn-primary" onClick={saveManual}>
+                <Save size={16} aria-hidden />
+                保存到内容库（草稿）
+              </button>
+            </div>
+            <p className="muted mt8" style={{ fontSize: 12 }}>
+              保存后到内容库继续做封面、排版与发布。
+            </p>
+          </>
+        )}
       </div>
 
-      {result && (
+      {writerMode === "ai" && result && (
         <>
           <div className="mt16">
             <StepHint id="writer-next">

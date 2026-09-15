@@ -69,8 +69,6 @@ export function LibraryPage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ title: string; body: string; labels: string }>({ title: "", body: "", labels: "" });
   const [editTab, setEditTab] = useState<EditTab>("content");
-  const [modelSource, setModelSource] = useState<"official" | "custom">("official");
-  const [model, setModel] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [pkgNote, setPkgNote] = useState<Note | null>(null);
   const [shareNote, setShareNote] = useState<Note | null>(null);
@@ -319,7 +317,7 @@ export function LibraryPage({
               <FileText size={24} className="empty-icon" aria-hidden />
               <div className="strong">{notes.length === 0 ? "还没有内容" : "没有匹配的内容"}</div>
               <div className="mt8 muted">
-                {notes.length === 0 ? "从 AI 工作台生成第一篇笔记" : "换个筛选条件试试"}
+                {notes.length === 0 ? "从工作台生成第一篇笔记" : "换个筛选条件试试"}
               </div>
               {notes.length === 0 && (
                 <button className="btn btn-primary mt12" onClick={() => onNavigate("generate")}>
@@ -558,47 +556,6 @@ export function LibraryPage({
               </>
             )}
 
-            {editTab !== "content" && (
-              <>
-                <div className="row wrap" style={{ gap: 10, marginBottom: 12 }}>
-                  <div className="pill-group">
-                    <button
-                      type="button"
-                      className={`pill ${modelSource === "official" ? "active" : ""}`}
-                      onClick={() => setModelSource("official")}
-                    >
-                      官方模型
-                    </button>
-                    <button
-                      type="button"
-                      className={`pill ${modelSource === "custom" ? "active" : ""}`}
-                      onClick={() => setModelSource("custom")}
-                    >
-                      自定义模型
-                    </button>
-                  </div>
-                  {modelSource === "official" && state.canChooseModel && state.models.length > 0 ? (
-                    <select
-                      aria-label="选择官方模型"
-                      className="select"
-                      style={{ maxWidth: 240 }}
-                      value={model || state.defaultModel}
-                      onChange={(e) => setModel(e.target.value)}
-                    >
-                      {state.models.map((m) => (
-                        <option key={m} value={m}>{m}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="hint">
-                      {modelSource === "custom"
-                        ? "自定义模型在账号设置中配置，不消耗平台额度。"
-                        : state.canChooseModel
-                          ? "后台暂未开放模型"
-                          : "当前套餐使用后台默认模型。"}
-                    </span>
-                  )}
-                </div>
 
                 {editTab === "cover" && (
                   <CoverPanel
@@ -615,8 +572,8 @@ export function LibraryPage({
                         coverText: editing.coverText,
                       },
                     }}
-                    official={modelSource === "official"}
-                    model={model}
+                    official={state.llmConfig.provider !== "openai"}
+                    model=""
                   />
                 )}
                 {editTab === "layout" && (
@@ -634,12 +591,10 @@ export function LibraryPage({
                         goal: editing.goal,
                       },
                     }}
-                    official={modelSource === "official"}
-                    model={model}
+                    official={state.llmConfig.provider !== "openai"}
+                    model=""
                   />
                 )}
-              </>
-            )}
           </div>
           </div>
         </div>

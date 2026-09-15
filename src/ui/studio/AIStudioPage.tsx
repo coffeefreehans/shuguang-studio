@@ -22,8 +22,6 @@ import { ImagingPanel } from "./ImagingPanel";
 import { AuditPanel } from "./AuditPanel";
 import { AnalyticsPanel } from "./AnalyticsPanel";
 
-type ModelSource = "official" | "custom";
-
 export interface StudioPreset {
   tool?: ToolId;
   input?: Record<string, unknown>;
@@ -43,10 +41,9 @@ export function AIStudioPage({
   const profile = getActiveProfile(state);
   const [activeTool, setActiveTool] = useState<ToolId | null>(preset?.tool ?? null);
   const [toolPreset, setToolPreset] = useState<Record<string, unknown> | undefined>(preset?.input);
-  const [modelSource, setModelSource] = useState<ModelSource>("official");
-  const [model, setModel] = useState("");
 
-  const official = modelSource === "official";
+  // 模型来源由「账号设置 → 模型设置」全局决定：official = 套餐官方模型；openai = 自定义
+  const official = state.llmConfig.provider !== "openai";
   const remaining = quotaRemaining(state.plan, "content.generate", state.generateCount);
   const quota = getQuota(state.plan, "content.generate");
 
@@ -66,7 +63,7 @@ export function AIStudioPage({
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">AI 工作台</h1>
+          <h1 className="page-title">工作台</h1>
           <p className="page-desc">
             {activeTool
               ? `${getToolMeta(activeTool).name} —— ${getToolMeta(activeTool).tagline}`
@@ -75,53 +72,12 @@ export function AIStudioPage({
         </div>
         <div className="row" style={{ gap: 8 }}>
           {official && !isFree && <span className="badge">剩余额度 {remaining}/{quota}</span>}
-          {official && isFree && <span className="badge badge-red">官方模型为付费套餐专享 · 切换自定义模型可免费体验</span>}
+          {official && isFree && <span className="badge badge-amber">官方模型为套餐专享 · 当前由免费引擎执行</span>}
           {!official && <span className="badge badge-green">自定义模型 · 免额度</span>}
         </div>
       </div>
 
-      {/* 模型来源（所有工具共用） */}
-      <div className="card card-pad studio-toolbar">
-        <div className="row wrap" style={{ gap: 12 }}>
-          <div className="pill-group">
-            <button
-              type="button"
-              className={`pill ${official ? "active" : ""}`}
-              onClick={() => setModelSource("official")}
-            >
-              官方模型{isFree ? " · 套餐专享" : ""}
-            </button>
-            <button
-              type="button"
-              className={`pill ${!official ? "active" : ""}`}
-              onClick={() => setModelSource("custom")}
-            >
-              自定义模型
-            </button>
-          </div>
-          {official && state.canChooseModel && state.models.length > 0 ? (
-            <select
-              aria-label="选择官方模型"
-              className="select"
-              style={{ maxWidth: 260 }}
-              value={model || state.defaultModel}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              {state.models.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-          ) : (
-            <span className="hint">
-              {!official
-                ? "自定义模型在账号设置中配置，工具执行不消耗平台额度。"
-                : state.canChooseModel
-                  ? "后台暂未开放模型"
-                  : "当前套餐使用后台默认模型。"}
-            </span>
-          )}
-        </div>
-      </div>
+      {/* 模型来源提示：在账号设置 → 模型设置里切换 */}
 
       {activeTool === null ? (
         <>
@@ -147,10 +103,23 @@ export function AIStudioPage({
               <div className="grid grid-3 mt8 tool-grid">
                 {stageTools.map((t) => (
                   <button key={t.id} className="tool-card" onClick={() => openTool(t.id)} style={{ position: "relative" }}>
+                    <span
+                      className={`badge ${t.engine === "ai" ? "badge-red" : t.engine === "free+ai" ? "badge-green" : ""}`}
+                      style={{ position: "absolute", top: 10, right: 10 }}
+                      title={
+                        t.engine === "free"
+                          ? "免费：规则引擎直接执行，全程免费可用"
+                          : t.engine === "free+ai"
+                            ? "免费 + AI：免费版规则拆页可用；套餐用户 AI 提炼质量更优"
+                            : "AI：需要 AI 模型生成，套餐专享"
+                      }
+                    >
+                      {t.engine === "free" ? "免费" : t.engine === "free+ai" ? "免费 + AI" : "AI"}
+                    </span>
                     {t.id === "buddy" && state.notes.length === 0 && (
                       <span
                         className="badge badge-red"
-                        style={{ position: "absolute", top: 10, right: 10 }}
+                        style={{ position: "absolute", top: 10, right: 52 }}
                       >
                         从这里开始
                       </span>
@@ -183,22 +152,23 @@ export function AIStudioPage({
           </div>
 
           <FadeUp className="mt12">
-            {activeTool === "buddy" && <BuddyPanel env={env} official={official} model={model} />}
-            {activeTool === "positioning" && <PositioningPanel env={env} official={official} model={model} />}
-            {activeTool === "hotspot" && <HotspotPanel env={env} official={official} model={model} />}
-            {activeTool === "keywords" && <KeywordsPanel env={env} official={official} model={model} />}
-            {activeTool === "titles" && <TitlesPanel env={env} official={official} model={model} />}
+            {activeTool === "buddy" && <BuddyPanel env={env} official={official} model="" />}
+            {activeTool === "positioning" && <PositioningPanel env={env} official={official} model="" />}
+            {activeTool === "hotspot" && <HotspotPanel env={env} official={official} model="" />}
+            {activeTool === "keywords" && <KeywordsPanel env={env} official={official} model="" />}
+            {activeTool === "titles" && <TitlesPanel env={env} official={official} model="" />}
             {activeTool === "writer" && (
-              <WriterPanel env={env} official={official} model={model} />
+              <WriterPanel env={env} official={official} model="" />
             )}
-            {activeTool === "cover" && <CoverPanel env={env} official={official} model={model} />}
-            {activeTool === "layout" && <LayoutPanel env={env} official={official} model={model} />}
-            {activeTool === "imaging" && <ImagingPanel env={env} official={official} model={model} />}
-            {activeTool === "audit" && <AuditPanel env={env} official={official} model={model} />}
-            {activeTool === "analytics" && <AnalyticsPanel env={env} official={official} model={model} />}
+            {activeTool === "cover" && <CoverPanel env={env} official={official} model="" />}
+            {activeTool === "layout" && <LayoutPanel env={env} official={official} model="" />}
+            {activeTool === "imaging" && <ImagingPanel env={env} official={official} model="" />}
+            {activeTool === "audit" && <AuditPanel env={env} official={official} model="" />}
+            {activeTool === "analytics" && <AnalyticsPanel env={env} official={official} model="" />}
           </FadeUp>
         </>
       )}
+
     </div>
   );
 }

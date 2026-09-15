@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiEnabled, apiMe } from "./api/client";
+import { apiEnabled, apiMe, apiStripeVerify } from "./api/client";
 import { useStore } from "./store/store";
 import { Layout } from "./ui/Layout";
 import type { Page } from "./ui/ui";
@@ -68,6 +68,34 @@ export function App() {
   }, [apiEnabled, state.auth?.token]);
 
   const notify = (msg: string) => setToast(msg);
+
+  // Stripe 支付回跳：?stripe_success=1&session_id=… → 服务端验会话并激活订阅
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("stripe_success") !== "1") return;
+    const sessionId = params.get("session_id") ?? "";
+    params.delete("stripe_success");
+    params.delete("session_id");
+    const clean = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${clean ? `?${clean}` : ""}`);
+    if (!sessionId || !state.auth?.token) {
+      notify("支付已完成，请登录后查看订阅状态");
+      return;
+    }
+    apiStripeVerify(state.auth.token, sessionId)
+      .then((res) => {
+        if (res.user) {
+          dispatch({ type: "setPlan", plan: res.user.plan });
+          dispatch({ type: "setGenerate", count: res.user.generateCount });
+        }
+        notify(res.message || "支付成功，订阅已开通！");
+      })
+      .catch((e) => {
+        notify(e instanceof Error ? e.message : "支付验证失败，请联系管理员");
+      });
+    // 仅挂载时执行一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (apiEnabled && !state.auth) {
     return <LoginView />;
@@ -163,7 +191,6 @@ export function App() {
         <UpgradeModal
           current={state.plan}
           onClose={() => setShowUpgrade(false)}
-          notify={notify}
         />
       )}
 

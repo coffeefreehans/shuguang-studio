@@ -7,7 +7,6 @@ import {
   apiLogout,
   apiMe,
 } from "../api/client";
-import type { LlmProvider } from "../domain/llm";
 import {
   TRACKS,
   WRITING_STYLES,
@@ -47,8 +46,16 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
   }
 
   function saveLlm() {
-    dispatch({ type: "setLlmConfig", config: llm });
-    notify("模型配置已保存");
+    const next =
+      llm.provider === "openai"
+        ? { ...llm, provider: "openai" as const }
+        : { ...llm, provider: "official" as const };
+    if (next.provider === "openai" && !next.baseUrl.trim()) {
+      notify("请先填写自定义接口地址");
+      return;
+    }
+    dispatch({ type: "setLlmConfig", config: next });
+    notify(next.provider === "official" ? "已切换为官方模型" : "已切换为自定义模型");
   }
 
   return (
@@ -170,66 +177,110 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
       </div>
 
       <div className="card card-pad mt16">
-        <h2 className="card-title">自定义模型</h2>
-        <p className="muted" style={{ fontSize: 13 }}>
-          接入你自己的模型（OpenAI Chat Completions 协议），生成时不消耗平台额度。模型服务商可能单独收费。
+        <h2 className="card-title">模型设置</h2>
+        <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+          选择内容生成使用的模型，选择全局生效，所有 AI 工具共用。
         </p>
-        <div className="field mt12">
-          <label htmlFor="llm-provider">自定义方式</label>
-          <select
-            id="llm-provider"
-            className="select"
-            value={llm.provider === "openai" ? "openai" : "openai"}
-            onChange={(e) =>
-              setLlm({ ...llm, provider: e.target.value as LlmProvider })
-            }
+
+        <div className="stack-12" role="radiogroup" aria-label="模型来源">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={llm.provider === "official"}
+            className="card card-pad"
+            style={{
+              width: "100%",
+              textAlign: "left",
+              cursor: "pointer",
+              outline: llm.provider === "official" ? "2px solid var(--accent)" : "1px solid var(--border)",
+              outlineOffset: -2,
+            }}
+            onClick={() => setLlm({ ...llm, provider: "official" })}
           >
-            <option value="openai">OpenAI 兼容接口（Chat Completions 协议）</option>
-          </select>
+            <div className="row-between wrap" style={{ gap: 8 }}>
+              <span className="strong">官方模型</span>
+              <span className={`badge ${state.plan === "free" ? "" : "badge-green"}`}>
+                {state.plan === "free" ? "套餐专享 · 需升级" : "当前使用"}
+              </span>
+            </div>
+            <div className="muted mt8" style={{ fontSize: 13 }}>
+              薯光官方提供的模型服务，购买套餐即可使用，开箱即用、无需任何配置。
+            </div>
+            {state.plan === "free" && (
+              <div className="mt8" style={{ fontSize: 12, color: "var(--warning)" }}>
+                ⚠ 免费版不可用官方模型生成，升级套餐后解锁。
+              </div>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={llm.provider === "openai"}
+            className="card card-pad"
+            style={{
+              width: "100%",
+              textAlign: "left",
+              cursor: "pointer",
+              outline: llm.provider === "openai" ? "2px solid var(--accent)" : "1px solid var(--border)",
+              outlineOffset: -2,
+            }}
+            onClick={() => setLlm({ ...llm, provider: "openai" })}
+          >
+            <div className="row-between wrap" style={{ gap: 8 }}>
+              <span className="strong">自定义模型</span>
+              <span className="badge badge-green">OpenAI Chat Completions 协议 · 免平台额度</span>
+            </div>
+            <div className="muted mt8" style={{ fontSize: 13 }}>
+              接入你自己的模型（如 DeepSeek、通义、本地 Ollama），模型服务商可能单独收费。
+            </div>
+          </button>
+
+          {llm.provider === "openai" && (
+            <div className="card card-pad" style={{ outline: "1px solid var(--border)", outlineOffset: -2 }}>
+              <div className="field">
+                <label htmlFor="llm-base">接口地址</label>
+                <input
+                  id="llm-base"
+                  className="input"
+                  value={llm.baseUrl}
+                  onChange={(e) => setLlm({ ...llm, baseUrl: e.target.value })}
+                  placeholder="例如 http://localhost:11434/v1 或 https://api.deepseek.com/v1"
+                />
+              </div>
+              <div className="grid grid-2">
+                <div className="field">
+                  <label htmlFor="llm-model">模型名</label>
+                  <input
+                    id="llm-model"
+                    className="input"
+                    value={llm.model}
+                    onChange={(e) => setLlm({ ...llm, model: e.target.value })}
+                    placeholder="例如 deepseek-chat / qwen2.5 / llama3.1"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="llm-key">API Key（可留空）</label>
+                  <input
+                    id="llm-key"
+                    className="input"
+                    type="password"
+                    value={llm.apiKey}
+                    onChange={(e) => setLlm({ ...llm, apiKey: e.target.value })}
+                    placeholder="本地模型通常无需 Key"
+                  />
+                </div>
+              </div>
+              <p className="muted" style={{ fontSize: 12 }}>
+                注意：Key 仅保存在当前浏览器。浏览器直连第三方接口可能受到 CORS 限制，也存在本地密钥暴露风险。
+              </p>
+            </div>
+          )}
         </div>
-        {llm.provider === "openai" && (
-          <>
-            <div className="field">
-              <label htmlFor="llm-base">接口地址</label>
-              <input
-                id="llm-base"
-                className="input"
-                value={llm.baseUrl}
-                onChange={(e) => setLlm({ ...llm, baseUrl: e.target.value })}
-                placeholder="例如 http://localhost:11434/v1 或 https://api.deepseek.com/v1"
-              />
-            </div>
-            <div className="grid grid-2">
-              <div className="field">
-                <label htmlFor="llm-model">模型名</label>
-                <input
-                  id="llm-model"
-                  className="input"
-                  value={llm.model}
-                  onChange={(e) => setLlm({ ...llm, model: e.target.value })}
-                  placeholder="例如 deepseek-chat / qwen2.5 / llama3.1"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="llm-key">API Key（可留空）</label>
-                <input
-                  id="llm-key"
-                  className="input"
-                  type="password"
-                  value={llm.apiKey}
-                  onChange={(e) => setLlm({ ...llm, apiKey: e.target.value })}
-                  placeholder="本地模型通常无需 Key"
-                />
-              </div>
-            </div>
-            <p className="muted" style={{ fontSize: 12 }}>
-              注意：Key 仅保存在当前浏览器。浏览器直连第三方接口可能受到 CORS 限制，也存在本地密钥暴露风险。
-            </p>
-          </>
-        )}
-        <button className="btn btn-primary mt8" onClick={saveLlm}>
+
+        <button className="btn btn-primary mt12" onClick={saveLlm}>
           <Save size={16} aria-hidden />
-          保存模型配置
+          保存模型设置
         </button>
       </div>
 
