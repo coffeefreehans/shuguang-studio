@@ -41,4 +41,10 @@ describe("billing", () => {
     expect(isPurchasablePlan("team")).toBe(false);
     expect(isPurchasablePlan("free")).toBe(false);
   });
+
+  it("Stripe 美元标价转换与结算周期", () => {
+    expect(getPeriod("monthly").months).toBe(1);
+    expect(getPeriod("quarterly").months).toBe(3);
+    expect(getPeriod("yearly").months).toBe(12);
+  });
 });

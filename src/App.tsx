@@ -5,6 +5,7 @@ import { Layout } from "./ui/Layout";
 import type { Page } from "./ui/ui";
 import { UpgradeModal } from "./ui/UpgradeModal";
 import { LoginView } from "./ui/LoginView";
+import { PortalHome } from "./ui/portal/PortalHome";
 import { Dashboard } from "./ui/Dashboard";
 import { AIStudioPage, type StudioPreset } from "./ui/studio/AIStudioPage";
 import { HotPostsPage } from "./ui/HotPostsPage";
@@ -17,6 +18,15 @@ import { SettingsPage } from "./ui/SettingsPage";
 
 export function App() {
   const { state, dispatch } = useStore();
+  const [viewMode, setViewMode] = useState<"portal" | "console">(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("console") === "1" || window.location.hash === "#console") {
+      return "console";
+    }
+    return "portal";
+  });
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginNotice, setLoginNotice] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [toast, setToast] = useState("");
@@ -31,13 +41,22 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  // 初始化视觉皮肤主题（默认经典红 neo）
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("rednote_theme") || "neo";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+  }, []);
+
   // Android 硬件返回键与侧滑手势适配：优先关闭弹窗或返回首页
   useEffect(() => {
     function handleBackButton(e: Event) {
       if (showUpgrade) {
         e.preventDefault();
         setShowUpgrade(false);
-      } else if (page !== "dashboard") {
+      } else if (showLoginModal) {
+        e.preventDefault();
+        setShowLoginModal(false);
+      } else if (viewMode === "console" && page !== "dashboard") {
         e.preventDefault();
         setPage("dashboard");
       }
@@ -46,7 +65,7 @@ export function App() {
     return () => {
       document.removeEventListener("backbutton", handleBackButton);
     };
-  }, [showUpgrade, page]);
+  }, [showUpgrade, showLoginModal, viewMode, page]);
 
   // 云端模式：登录后从服务端同步套餐与额度
   useEffect(() => {
@@ -97,8 +116,78 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (apiEnabled && !state.auth) {
-    return <LoginView />;
+  function handleEnterConsole(targetPage?: Page) {
+    if (!state.auth && apiEnabled) {
+      setLoginNotice("请先登录账号以进入小红书运营控制台");
+      setShowLoginModal(true);
+      return;
+    }
+    if (targetPage) {
+      setPage(targetPage);
+    }
+    setViewMode("console");
+  }
+
+  function handleOpenLogin() {
+    setLoginNotice("");
+    setShowLoginModal(true);
+  }
+
+  function handleLogout() {
+    dispatch({ type: "setAuth", auth: null });
+    notify("已退出登录");
+  }
+
+  function handleQuickExplore(prompt: string) {
+    setGeneratePreset({ tool: "writer", input: { topic: prompt } });
+    if (!state.auth && apiEnabled) {
+      setLoginNotice("请先登录以探索 AI 写作功能");
+      setShowLoginModal(true);
+      return;
+    }
+    setPage("generate");
+    setViewMode("console");
+  }
+
+  if (viewMode === "portal") {
+    return (
+      <>
+        <PortalHome
+          userEmail={state.auth?.email}
+          userPlan={state.plan}
+          onEnterConsole={handleEnterConsole}
+          onOpenLogin={handleOpenLogin}
+          onLogout={handleLogout}
+          onUpgrade={() => setShowUpgrade(true)}
+          onQuickExplore={handleQuickExplore}
+        />
+
+        {showLoginModal && (
+          <LoginView
+            isModal={true}
+            initialNotice={loginNotice}
+            onClose={() => setShowLoginModal(false)}
+            onSuccess={() => {
+              setShowLoginModal(false);
+              notify("登录成功！您可继续浏览官网或点击右上角「控制台」进入工作台");
+            }}
+          />
+        )}
+
+        {showUpgrade && (
+          <UpgradeModal
+            current={state.plan}
+            onClose={() => setShowUpgrade(false)}
+          />
+        )}
+
+        {toast && (
+          <div className="toast" role="status" aria-live="polite">
+            {toast}
+          </div>
+        )}
+      </>
+    );
   }
 
   return (
@@ -108,6 +197,7 @@ export function App() {
         onNavigate={setPage}
         plan={state.plan}
         onUpgrade={() => setShowUpgrade(true)}
+        onReturnPortal={() => setViewMode("portal")}
       >
         {page === "dashboard" && (
           <Dashboard

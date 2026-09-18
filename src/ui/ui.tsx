@@ -20,34 +20,56 @@ export interface PageMeta {
 }
 
 export const PAGE_TITLES: Record<Page, string> = {
-  dashboard: "首页",
-  generate: "工作台",
-  library: "内容库",
-  ranking: "排行榜",
-  cases: "案例库",
+  dashboard: "概览首页",
+  generate: "运营工坊",
+  library: "内容资产库",
+  ranking: "全网热榜监控",
+  cases: "对标案例库",
   team: "团队协作",
-  publish: "发布中心",
+  publish: "发布排期中心",
   review: "数据复盘",
-  settings: "账号设置",
+  settings: "账号与算力设置",
 };
 
 export function StatCard({
   label,
   value,
   sub,
+  icon,
+  colorVariant = "default",
+  onClick,
 }: {
   label: string;
   value: string | number;
   sub?: string;
+  icon?: ReactNode;
+  colorVariant?: "default" | "indigo" | "amber" | "emerald" | "coral";
+  onClick?: () => void;
 }) {
   return (
     <motion.div
-      className="card stat"
+      className={`card stat stat-${colorVariant} ${onClick ? "stat-clickable" : ""}`}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
     >
-      <div className="stat-label">{label}</div>
+      <div className="stat-header">
+        <div className="stat-label">{label}</div>
+        {icon ? <div className={`stat-icon-box stat-icon-${colorVariant}`}>{icon}</div> : null}
+      </div>
       <div className="stat-value">
         {typeof value === "number" ? <CountUp value={value} /> : value}
       </div>

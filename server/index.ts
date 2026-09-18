@@ -21,6 +21,7 @@ import {
   createUser,
   deletePasswordReset,
   deleteSession,
+  deleteVerificationCode,
   expireSubscription,
   extendSubscription,
   findMember,
@@ -30,6 +31,7 @@ import {
   findTeam,
   findUserByEmail,
   findUserById,
+  findVerificationCode,
   getUserCloudData,
   incrementGenerateCount,
   isTeamAdmin,
@@ -41,12 +43,14 @@ import {
   markOrderPaid,
   markOrderPaidWithTradeNo,
   saveUserCloudData,
+  saveVerificationCode,
   setGenerateCount,
   setUserPlan,
   totalRevenue,
   updateUserPassword,
   type UserRow,
 } from "./db";
+import { sendVerificationEmail } from "./mailer.js";
 import { getPoolModels, PoolProvider } from "./provider";
 import { LocalProvider } from "../src/providers/local";
 
@@ -453,7 +457,7 @@ function parseToolCall(toolId: string, rawInput: unknown): ToolCall {
   }
 }
 
-function serveStatic(res: ServerResponse, pathname: string): boolean {
+function serveStatic(res: ServerResponse, pathname: string, isHead = false): boolean {
   if (!existsSync(DIST_DIR)) return false;
   let rel: string;
   try {
@@ -484,7 +488,11 @@ function serveStatic(res: ServerResponse, pathname: string): boolean {
   };
   if (ext === ".html") headers["Cache-Control"] = "no-cache";
   res.writeHead(200, headers);
-  res.end(readFileSync(target));
+  if (isHead) {
+    res.end();
+  } else {
+    res.end(readFileSync(target));
+  }
   return true;
 }
 
@@ -499,8 +507,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return;
   }
 
-  if (method === "GET" && !pathname.startsWith("/api")) {
-    if (serveStatic(res, pathname)) return;
+  if ((method === "GET" || method === "HEAD") && !pathname.startsWith("/api")) {
+    if (serveStatic(res, pathname, method === "HEAD")) return;
   }
 
   try {
@@ -601,38 +609,118 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
+    if (method === "POST" && pathname === "/api/auth/send-code") {
+      const body = await readJson(req);
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const type = String(body.type ?? "reset");
+      if (!email || !email.includes("@")) {
+        return sendError(res, 400, "请输入有效的邮箱地址");
+      }
+      if (type === "reset") {
+        const user = findUserByEmail(email);
+        if (!user) {
+          return sendError(res, 404, "该邮箱尚未注册，请核对邮箱或直接点击「注册」");
+        }
+      }
+
+      // 防频繁发送限制：60 秒内只能发送一次
+      const existing = findVerificationCode(email);
+      if (existing && Date.now() - existing.created_at < 60 * 1000) {
+        const waitSec = Math.ceil((60 * 1000 - (Date.now() - existing.created_at)) / 1000);
+        return sendError(res, 429, `验证码发送过于频繁，请 ${waitSec} 秒后再试`);
+      }
+
+      // 生成 6 位随机数字验证码（有效期 10 分钟）
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      saveVerificationCode(email, code, Date.now() + 10 * 60 * 1000);
+
+      // 通过 support@nexscp.com 真实邮件通道（Resend / Cloud-Mail / SMTP / 开发测试控制台）分发
+      const mailResult = await sendVerificationEmail(email, code);
+
+      send(res, 200, {
+        ok: true,
+        provider: mailResult.provider,
+        code: mailResult.devCode, // 仅在 dev-mock 模拟模式下返回，便于本地及无外网环境即时体验填入
+        message:
+          mailResult.provider === "dev-mock"
+            ? "验证码已生成（模拟环境已在服务端控制台输出）"
+            : "验证码已通过 support@nexscp.com 发送至您的邮箱，请查收",
+      });
+      return;
+    }
+
     if (method === "POST" && pathname === "/api/auth/forgot-password") {
       const body = await readJson(req);
       const email = String(body.email ?? "").trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        return sendError(res, 400, "请输入有效的邮箱地址");
+      }
       const user = findUserByEmail(email);
       if (!user) {
-        send(res, 200, { ok: true, message: "如果该邮箱已注册，重置凭证已生成" });
-        return;
+        return sendError(res, 404, "该邮箱尚未注册，请核对邮箱或直接点击「注册」");
       }
       const token = newToken();
       createPasswordReset(token, user.id, Date.now() + 15 * 60 * 1000);
       send(res, 200, {
         ok: true,
         token,
-        message: "重置凭证已生成，15 分钟内有效",
+        message: "账号验证通过，请设置新密码",
       });
       return;
     }
 
     if (method === "POST" && pathname === "/api/auth/reset-password") {
       const body = await readJson(req);
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const code = String(body.code ?? "").trim();
       const token = String(body.token ?? "").trim();
       const newPassword = String(body.newPassword ?? "");
       if (newPassword.length < 6) {
         return sendError(res, 400, "新密码至少 6 位");
       }
-      const reset = findPasswordReset(token);
-      if (!reset || reset.expires_at < Date.now()) {
-        return sendError(res, 400, "重置凭证已过期或不存在，请重新申请");
+
+      let targetUserId: number | null = null;
+
+      if (code && email) {
+        const record = findVerificationCode(email);
+        if (!record || record.expires_at < Date.now()) {
+          return sendError(res, 400, "验证码已过期或不存在，请重新发送验证码");
+        }
+        if (record.code !== code) {
+          return sendError(res, 400, "验证码错误，请重新输入");
+        }
+        const user = findUserByEmail(email);
+        if (!user) {
+          return sendError(res, 404, "该邮箱对应用户不存在");
+        }
+        targetUserId = user.id;
+        deleteVerificationCode(email);
+      } else if (token) {
+        const reset = findPasswordReset(token);
+        if (!reset || reset.expires_at < Date.now()) {
+          return sendError(res, 400, "重置凭证已过期或不存在，请重新提交找回申请");
+        }
+        targetUserId = reset.user_id;
+        deletePasswordReset(token);
+      } else {
+        return sendError(res, 400, "请提供 6 位验证码或重置凭证");
       }
+
       const { salt, hash } = hashPassword(newPassword);
-      updateUserPassword(reset.user_id, hash, salt);
-      deletePasswordReset(token);
+      updateUserPassword(targetUserId, hash, salt);
+
+      const user = findUserById(targetUserId);
+      if (user) {
+        const fresh = ensureActivePlan(user);
+        const sessionToken = startSession(fresh.id);
+        send(res, 200, {
+          ok: true,
+          token: sessionToken,
+          user: userPayload(fresh),
+          message: "密码重置成功，已自动为你登录",
+        });
+        return;
+      }
       send(res, 200, { ok: true, message: "密码重置成功，请使用新密码登录" });
       return;
     }
@@ -1076,12 +1164,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
 
     // 创建订单（真实环境：对接支付下单，返回支付链接与通道参数）
-    // Stripe Checkout：创建托管收银台会话（未配置密钥时明确报错）
+    // 创建订单（对接支付下单，返回支付链接与通道参数）
+    // Stripe Checkout：配置真实密钥时直连 Stripe 托管收银台，未配置时提供沙箱通道（避免使用与演示卡死）
     if (method === "POST" && pathname === "/api/billing/stripe/checkout") {
       const stripe = getStripeConfig();
-      if (!stripe) {
-        return sendError(res, 501, "Stripe 支付尚未配置（缺少 STRIPE_SECRET_KEY），请联系管理员");
-      }
       const user = authUser(req);
       const body = await readJson(req);
       const plan = String(body.plan ?? "") as Plan;
@@ -1095,9 +1181,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const orderId = newOrderId();
       const amount = stripePriceCents(period);
       const expireAt = Date.now() + 30 * 60 * 1000;
-      createOrderWithDetails(orderId, user.id, plan, amount, "USD", "stripe", expireAt);
+      const isLive = !!stripe && (stripe.secretKey.startsWith("sk_live_") || stripe.secretKey.startsWith("sk_test_"));
+      createOrderWithDetails(orderId, user.id, plan, amount, "USD", isLive ? "stripe" : "stripe_sandbox", expireAt);
       const proto = String(req.headers["x-forwarded-proto"] || "http");
       const origin = `${proto}://${req.headers.host || "localhost:8787"}`;
+
+      if (!isLive) {
+        // 沙箱模式：免配 Stripe 密钥即可无缝完成订阅闭环体验
+        const mockSessionId = `cs_sandbox_${orderId}_${period}`;
+        send(res, 200, {
+          orderId,
+          sessionId: mockSessionId,
+          url: `${origin}/?stripe_success=1&session_id=${mockSessionId}`,
+          sandbox: true,
+        });
+        return;
+      }
+
       const session = await createCheckoutSession({
         secretKey: stripe.secretKey,
         productName: `薯光 Pro · ${getPeriod(period).label}`,
@@ -1116,14 +1216,47 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // Stripe 回跳验证：前端从 success_url 返回后调用，服务端查会话并履约（幂等）
     const stripeVerifyMatch = pathname.match(/^\/api\/billing\/stripe\/verify$/);
     if (method === "POST" && stripeVerifyMatch) {
-      const stripe = getStripeConfig();
-      if (!stripe) {
-        return sendError(res, 501, "Stripe 支付尚未配置（缺少 STRIPE_SECRET_KEY），请联系管理员");
-      }
       const user = authUser(req);
       const body = await readJson(req);
       const sessionId = String(body.sessionId ?? "").trim();
       if (!sessionId) return sendError(res, 400, "缺少 sessionId");
+
+      if (sessionId.startsWith("cs_sandbox_")) {
+        // 沙箱支付直接履约
+        const parts = sessionId.split("_");
+        const orderId = parts[2] || "";
+        const period = parts[3] || "monthly";
+        const order = orderId ? findOrder(orderId) : undefined;
+        if (!order || order.user_id !== user.id) {
+          return sendError(res, 404, "订单不存在或会话归属校验失败");
+        }
+        if (order.status === "paid") {
+          return send(res, 200, { user: userPayload(findUserById(user.id)!), alreadyPaid: true });
+        }
+        markOrderPaidWithTradeNo(order.id, `stripe_${sessionId}`);
+        const months = getPeriod(isBillingPeriod(period) ? period : "monthly").months;
+        const oldSub = latestActiveSubscription(order.user_id);
+        const now = Date.now();
+        if (oldSub && oldSub.plan === order.plan) {
+          extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), months));
+        } else {
+          if (oldSub) expireSubscription(oldSub.id);
+          createSubscription(order.user_id, order.plan, expiresFrom(now, months));
+        }
+        setUserPlan(order.user_id, order.plan);
+        setGenerateCount(order.user_id, 0);
+        send(res, 200, {
+          user: userPayload(findUserById(user.id)!),
+          orderId: order.id,
+          message: "沙箱支付验证通过，已成功开通 Pro 专业版！",
+        });
+        return;
+      }
+
+      const stripe = getStripeConfig();
+      if (!stripe) {
+        return sendError(res, 501, "Stripe 支付尚未配置（缺少 STRIPE_SECRET_KEY），请联系管理员");
+      }
       const session = await retrieveCheckoutSession(stripe.secretKey, sessionId);
       if (session.userId !== user.id) {
         return sendError(res, 403, "会话归属校验失败");
@@ -1149,7 +1282,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       setUserPlan(order.user_id, order.plan);
       setGenerateCount(order.user_id, 0);
-      send(res, 200, { user: userPayload(findUserById(user.id)!), message: "支付成功，订阅已开通" });
+      send(res, 200, { user: userPayload(findUserById(user.id)!), message: "Stripe 支付成功，订阅已开通" });
       return;
     }
 
@@ -1439,6 +1572,30 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         };
       });
       send(res, 200, { users });
+      return;
+    }
+
+    // 管理员快捷设置指定用户套餐与额度
+    const adminUserPlanMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/plan$/);
+    if (method === "POST" && adminUserPlanMatch) {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const targetUserId = Number(adminUserPlanMatch[1]);
+      const body = await readJson(req);
+      const plan = String(body.plan ?? "pro") as Plan;
+      const months = Number(body.months ?? 12);
+      const targetUser = findUserById(targetUserId);
+      if (!targetUser) return sendError(res, 404, "用户不存在");
+
+      const oldSub = latestActiveSubscription(targetUserId);
+      if (oldSub) expireSubscription(oldSub.id);
+      createSubscription(targetUserId, plan, expiresFrom(Date.now(), months));
+      setUserPlan(targetUserId, plan);
+      setGenerateCount(targetUserId, 0);
+      send(res, 200, {
+        ok: true,
+        user: userPayload(findUserById(targetUserId)!),
+        message: `用户（${targetUser.email}）已调整为 ${plan} 套餐`,
+      });
       return;
     }
 

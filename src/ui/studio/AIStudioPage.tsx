@@ -1,5 +1,18 @@
 import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Compass,
+  FileText,
+  Flame,
+  Layers,
+  Layout,
+  Palette,
+  PenTool,
+  Search,
+  ShieldCheck,
+  User,
+} from "lucide-react";
 import { getActiveProfile, useStore } from "../../store/store";
 import { getQuota, quotaRemaining } from "../../domain/entitlements";
 import {
@@ -21,6 +34,20 @@ import { LayoutPanel } from "./LayoutPanel";
 import { ImagingPanel } from "./ImagingPanel";
 import { AuditPanel } from "./AuditPanel";
 import { AnalyticsPanel } from "./AnalyticsPanel";
+
+const TOOL_ICONS: Record<ToolId, typeof Compass> = {
+  buddy: Compass,
+  positioning: User,
+  hotspot: Flame,
+  keywords: Search,
+  titles: PenTool,
+  writer: FileText,
+  cover: Layout,
+  layout: Layers,
+  imaging: Palette,
+  audit: ShieldCheck,
+  analytics: BarChart3,
+};
 
 export interface StudioPreset {
   tool?: ToolId;
@@ -63,17 +90,17 @@ export function AIStudioPage({
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">工作台</h1>
+          <h1 className="page-title">运营工坊</h1>
           <p className="page-desc">
             {activeTool
               ? `${getToolMeta(activeTool).name} —— ${getToolMeta(activeTool).tagline}`
-              : `账号「${profile.accountName}」· 赛道「${profile.contentTrack}」—— 十一个运营工具覆盖定位到复盘的完整工作流。`}
+              : `账号「${profile.accountName}」· 赛道「${profile.contentTrack}」—— AI 智作引擎赋能，11 大专用模型工坊覆盖从定位到复盘完整闭环。`}
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {official && !isFree && <span className="badge">剩余额度 {remaining}/{quota}</span>}
-          {official && isFree && <span className="badge badge-amber">官方模型为套餐专享 · 当前由免费引擎执行</span>}
-          {!official && <span className="badge badge-green">自定义模型 · 免额度</span>}
+          {official && !isFree && <span className="badge badge-blue">官方大模型 · 额度 {remaining}/{quota}</span>}
+          {official && isFree && <span className="badge badge-amber">官方模型专享 · 当前为基础引擎执行</span>}
+          {!official && <span className="badge badge-green">自定义模型 · 免额度直连</span>}
         </div>
       </div>
 
@@ -89,45 +116,54 @@ export function AIStudioPage({
             </button>
           </StepHint>
         )}
-        {TOOL_STAGE_ORDER.map((stage) => {
+        {TOOL_STAGE_ORDER.map((stage, idx) => {
           const stageTools = TOOLS.filter((t) => t.stage === stage);
           if (stageTools.length === 0) return null;
           return (
-            <div key={stage} className="mt16">
-              <div className="row" style={{ gap: 8 }}>
-                <h2 className="card-title mb0">{stage}</h2>
+            <div key={stage} className="mt20">
+              <div className="tool-stage-header">
+                <span className="tool-stage-badge">0{idx + 1}</span>
+                <h2 className="card-title mb0" style={{ fontSize: 15.5 }}>{stage}</h2>
                 <span className="muted" style={{ fontSize: 13 }}>
                   {STAGE_HINT[stage]}
                 </span>
               </div>
               <div className="grid grid-3 mt8 tool-grid">
-                {stageTools.map((t) => (
-                  <button key={t.id} className="tool-card" onClick={() => openTool(t.id)} style={{ position: "relative" }}>
-                    <span
-                      className={`badge ${t.engine === "ai" ? "badge-red" : t.engine === "free+ai" ? "badge-green" : ""}`}
-                      style={{ position: "absolute", top: 10, right: 10 }}
-                      title={
-                        t.engine === "free"
-                          ? "免费：规则引擎直接执行，全程免费可用"
-                          : t.engine === "free+ai"
-                            ? "免费 + AI：免费版规则拆页可用；套餐用户 AI 提炼质量更优"
-                            : "AI：需要 AI 模型生成，套餐专享"
-                      }
-                    >
-                      {t.engine === "free" ? "免费" : t.engine === "free+ai" ? "免费 + AI" : "AI"}
-                    </span>
-                    {t.id === "buddy" && state.notes.length === 0 && (
-                      <span
-                        className="badge badge-red"
-                        style={{ position: "absolute", top: 10, right: 52 }}
-                      >
-                        从这里开始
-                      </span>
-                    )}
-                    <span className="strong">{t.name}</span>
-                    <span className="muted mt4" style={{ fontSize: 13 }}>{t.tagline}</span>
+                {stageTools.map((t) => {
+                  const Icon = TOOL_ICONS[t.id];
+                  return (
+                    <button key={t.id} className="tool-card" onClick={() => openTool(t.id)}>
+                      <div className="row-between" style={{ width: "100%", alignItems: "center" }}>
+                        <div className="row" style={{ alignItems: "center", gap: 9 }}>
+                          {Icon && (
+                            <div className="tool-card-icon" aria-hidden="true">
+                              <Icon size={16} />
+                            </div>
+                          )}
+                          <span className="strong" style={{ fontSize: 15 }}>{t.name}</span>
+                        </div>
+                        <div className="row" style={{ gap: 5 }}>
+                          {t.id === "buddy" && state.notes.length === 0 && (
+                            <span className="badge badge-blue">官方推荐</span>
+                          )}
+                        <span
+                          className={`badge ${t.engine === "ai" ? "badge-blue" : t.engine === "free+ai" ? "badge-green" : ""}`}
+                          title={
+                            t.engine === "free"
+                              ? "免费：规则与模板直接执行，无需消耗 AI 额度"
+                              : t.engine === "free+ai"
+                                ? "免费 + AI：提供基础免费模板生成，开通 AI 模型效果更佳"
+                                : "AI：需要调用 AI 模型智能生成"
+                          }
+                        >
+                          {t.engine === "free" ? "免费" : t.engine === "free+ai" ? "免费 + AI" : "AI"}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="muted mt4" style={{ fontSize: 12.5, lineHeight: 1.5 }}>{t.tagline}</span>
                   </button>
-                ))}
+                );
+              })}
               </div>
             </div>
           );
@@ -135,20 +171,24 @@ export function AIStudioPage({
         </>
       ) : (
         <>
-          <div className="row wrap mt16">
+          <div className="row wrap mt16" style={{ alignItems: "center", gap: 8 }}>
             <button className="btn btn-sm" onClick={() => setActiveTool(null)}>
               <ArrowLeft size={14} aria-hidden />
-              返回工具列表
+              返回工坊矩阵
             </button>
-            {TOOLS.filter((t) => t.id !== activeTool).map((t) => (
-              <button
-                key={t.id}
-                className={`btn btn-sm ${t.id === activeTool ? "btn-primary" : ""}`}
-                onClick={() => openTool(t.id)}
-              >
-                {t.name}
-              </button>
-            ))}
+            {TOOLS.filter((t) => t.id !== activeTool).map((t) => {
+              const Icon = TOOL_ICONS[t.id];
+              return (
+                <button
+                  key={t.id}
+                  className={`btn btn-sm ${t.id === activeTool ? "btn-primary" : ""}`}
+                  onClick={() => openTool(t.id)}
+                >
+                  {Icon && <Icon size={13} style={{ marginRight: 5, verticalAlign: -1 }} />}
+                  {t.name}
+                </button>
+              );
+            })}
           </div>
 
           <FadeUp className="mt12">

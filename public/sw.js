@@ -6,7 +6,7 @@
  *  - /api/* 与 /admin*：完全不走 SW（实时性与内部系统）
  * 版本号变更后 activate 时清理旧缓存。
  */
-const VERSION = "rednote-v2"; // v2：页面导航不再进缓存（网络优先+短超时），改版即时生效
+const VERSION = "rednote-v3"; // v3：全量 UI 现代化升级与主题系统上线，强制清理旧缓存
 const ASSET_CACHE = `${VERSION}-assets`;
 const PAGE_CACHE = `${VERSION}-pages`;
 

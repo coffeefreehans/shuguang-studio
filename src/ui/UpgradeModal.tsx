@@ -14,7 +14,7 @@ import {
 } from "../api/client";
 import { stripePriceCents } from "../domain/billing";
 import { useStore } from "../store/store";
-import { BILLING_ENABLED, DEPLOYMENT_MODE } from "../config";
+import { BILLING_ENABLED } from "../config";
 
 const COMPARISON_PLANS: Plan[] = ["free", "pro"];
 
@@ -62,19 +62,22 @@ export function UpgradeModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="升级 Pro">
-      <div className="modal">
+      <div className="modal" style={{ maxWidth: 620 }}>
         <div className="modal-head">
-          <h2 className="modal-title">升级 Pro 专业版</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h2 className="modal-title">升级 Pro 专业算力版</h2>
+            <span className="badge badge-blue">独占高并发加速</span>
+          </div>
           <button className="modal-close" onClick={onClose} aria-label="关闭">
             <X size={18} aria-hidden />
           </button>
         </div>
 
-        <p className="muted" style={{ fontSize: 13 }}>
-          当前运行模式：{DEPLOYMENT_MODE === "cloud" ? "云端" : "Community 自部署"}。
+        <p className="muted" style={{ fontSize: 13, margin: "4px 0 12px" }}>
+          解锁小红书全链路 11 大工坊高级 AI 能力，获得专享高并发算力通道与自动化排期。
           {canSubscribe
-            ? " 已登录，选择周期后通过 Stripe 完成支付。"
-            : " 订阅能力由云端版提供。"}
+            ? " 当前已登录，选择周期后通过 Stripe 国际标准安全支付。"
+            : " 请先登录账号以绑定您的云端订阅。"}
         </p>
 
         <div className="period-grid mt12" role="radiogroup" aria-label="订阅周期">

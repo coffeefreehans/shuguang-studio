@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { BarChart3, PenLine, Sparkles } from "lucide-react";
+import { useState, useEffect } from "react";
+import { BarChart3, PenLine, Sparkles, X } from "lucide-react";
 import { useStore } from "../store/store";
+import { BrandLogo } from "./BrandLogo";
 import {
-  apiForgotPassword,
   apiLogin,
   apiRegister,
   apiResetPassword,
+  apiSendCode,
 } from "../api/client";
 
 const HIGHLIGHTS = [
@@ -14,16 +15,58 @@ const HIGHLIGHTS = [
   { icon: BarChart3, title: "数据驱动复盘", desc: "基准线对比定位问题，沉淀爆款规律" },
 ];
 
-export function LoginView() {
+export interface LoginViewProps {
+  isModal?: boolean;
+  onClose?: () => void;
+  onSuccess?: () => void;
+  initialNotice?: string;
+}
+
+export function LoginView({ isModal = false, onClose, onSuccess, initialNotice = "" }: LoginViewProps) {
   const { dispatch } = useStore();
-  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [resetToken, setResetToken] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [message, setMessage] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [countdown, setCountdown] = useState(0);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [devCodeHint, setDevCodeHint] = useState("");
+  const [message, setMessage] = useState(initialNotice);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setInterval(() => {
+      setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [countdown]);
+
+  async function handleSendCode() {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed || !trimmed.includes("@")) {
+      setError("请输入有效的邮箱地址");
+      return;
+    }
+    setError("");
+    setMessage("");
+    setSendingCode(true);
+    try {
+      const res = await apiSendCode(trimmed, "reset");
+      setMessage(res.message || "验证码已成功发送至邮箱，请查收！");
+      if (res.code) {
+        setDevCodeHint(res.code);
+      }
+      setCountdown(60);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "验证码发送失败，请稍后重试");
+    } finally {
+      setSendingCode(false);
+    }
+  }
 
   async function submit() {
     setError("");
@@ -47,21 +90,51 @@ export function LoginView() {
           defaultModel: res.user.defaultModel,
           canChooseModel: res.user.canChooseModel,
         });
+        onSuccess?.();
+        return;
       } else if (mode === "forgot") {
-        const res = await apiForgotPassword(email);
-        setMessage(res.message);
-        if (res.token) {
-          setResetToken(res.token);
-          setMode("reset");
+        const codeTrimmed = verificationCode.trim();
+        if (!codeTrimmed) {
+          setError("请输入 6 位数字验证码");
+          setLoading(false);
+          return;
         }
-      } else if (mode === "reset") {
-        const res = await apiResetPassword(resetToken, newPassword);
-        setMessage(res.message);
+        if (newPassword.length < 6) {
+          setError("新密码至少 6 位");
+          setLoading(false);
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          setError("两次输入的新密码不一致，请核对");
+          setLoading(false);
+          return;
+        }
+        const res = await apiResetPassword(
+          { email: email.trim().toLowerCase(), code: codeTrimmed },
+          newPassword,
+        );
+        if (res.token && res.user) {
+          // 重置成功直接自动登录，无缝进入工作台
+          dispatch({
+            type: "setAuth",
+            auth: { token: res.token, email: res.user.email },
+          });
+          dispatch({ type: "setPlan", plan: res.user.plan });
+          dispatch({ type: "setGenerate", count: res.user.generateCount });
+          dispatch({
+            type: "setUserMeta",
+            models: res.user.models,
+            defaultModel: res.user.defaultModel,
+            canChooseModel: res.user.canChooseModel,
+          });
+          onSuccess?.();
+          return;
+        }
+        setMessage("密码重置成功，请直接登录");
         setPassword(newPassword);
         setTimeout(() => {
           setMode("login");
-          setMessage("密码重置成功，请直接点击登录");
-        }, 1200);
+        }, 1000);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败，请重试");
@@ -70,63 +143,40 @@ export function LoginView() {
     }
   }
 
-  return (
-    <div className="login-page">
-      {/* 品牌展示区（桌面端显示） */}
-      <aside className="login-hero" aria-hidden>
-        <div className="login-hero-inner">
-          <div className="brand" style={{ padding: 0, margin: 0, border: "none" }}>
-            <div className="brand-mark">薯</div>
-            <div>
-              <div className="brand-name" style={{ color: "#fff" }}>薯光</div>
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.72)" }}>小红书 AI 运营台</div>
-            </div>
+  const formContent = (
+    <div className="login-card" style={isModal ? { maxWidth: 460, margin: "0 auto", border: "none", boxShadow: "none", padding: "16px 8px" } : undefined}>
+      {isModal && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <BrandLogo size={28} />
+            <div style={{ fontWeight: 700, fontSize: 16 }}>薯光 · Rednote Studio</div>
           </div>
-          <h1 className="login-hero-title">
-            从选题到复盘，
-            <br />
-            一个工作台跑通小红书增长。
-          </h1>
-          <ul className="login-hero-list">
-            {HIGHLIGHTS.map((h) => (
-              <li key={h.title}>
-                <span className="login-hero-icon">
-                  <h.icon size={17} aria-hidden />
-                </span>
-                <span>
-                  <strong>{h.title}</strong>
-                  <em>{h.desc}</em>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {onClose && (
+            <button className="bm-btn-ghost-sm" onClick={onClose} aria-label="关闭" style={{ padding: "4px 8px" }}>
+              <X size={18} />
+            </button>
+          )}
         </div>
-      </aside>
-
-      {/* 表单区 */}
-      <main className="login-form-wrap">
-        <div className="login-card">
-          <div className="login-brand-sm">
-            <div className="brand-mark">薯</div>
-            <div className="strong" style={{ fontSize: 16 }}>薯光</div>
-          </div>
+      )}
+      {!isModal && (
+        <div className="login-brand-sm">
+          <BrandLogo size={32} />
+          <div className="strong" style={{ fontSize: 16 }}>薯光</div>
+        </div>
+      )}
           <h2 className="login-heading">
             {mode === "login"
               ? "欢迎回来"
               : mode === "register"
                 ? "创建账号"
-                : mode === "forgot"
-                  ? "找回密码"
-                  : "设置新密码"}
+                : "找回密码"}
           </h2>
           <p className="muted" style={{ fontSize: 13, margin: "4px 0 18px" }}>
             {mode === "login"
               ? "登录你的工作台，继续内容运营"
               : mode === "register"
                 ? "注册即送免费额度，数据自动云端同步"
-                : mode === "forgot"
-                  ? "输入注册邮箱，生成重置凭证"
-                  : "请输入新密码完成重置"}
+                : "验证码将由 support@nexscp.com 发送，验证后直接重置密码并自动登录"}
           </p>
 
           <div className="pill-group" style={{ marginBottom: 18 }}>
@@ -137,6 +187,7 @@ export function LoginView() {
                 setMode("login");
                 setError("");
                 setMessage("");
+                setDevCodeHint("");
               }}
             >
               登录
@@ -148,13 +199,14 @@ export function LoginView() {
                 setMode("register");
                 setError("");
                 setMessage("");
+                setDevCodeHint("");
               }}
             >
               注册
             </button>
             <button
               type="button"
-              className={`pill ${mode === "forgot" || mode === "reset" ? "active" : ""}`}
+              className={`pill ${mode === "forgot" ? "active" : ""}`}
               onClick={() => {
                 setMode("forgot");
                 setError("");
@@ -165,21 +217,19 @@ export function LoginView() {
             </button>
           </div>
 
-          {mode !== "reset" && (
-            <div className="field">
-              <label htmlFor="login-email">邮箱</label>
-              <input
-                id="login-email"
-                className="input"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && submit()}
-              />
-            </div>
-          )}
+          <div className="field">
+            <label htmlFor="login-email">邮箱</label>
+            <input
+              id="login-email"
+              className="input"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
+          </div>
 
           {(mode === "login" || mode === "register") && (
             <div className="field">
@@ -213,20 +263,48 @@ export function LoginView() {
             </div>
           )}
 
-          {mode === "reset" && (
+          {mode === "forgot" && (
             <>
               <div className="field">
-                <label htmlFor="reset-token">重置令牌</label>
-                <input
-                  id="reset-token"
-                  className="input"
-                  placeholder="重置凭证 Token"
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                />
+                <label htmlFor="login-code">6 位数字验证码</label>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    id="login-code"
+                    className="input"
+                    type="text"
+                    maxLength={6}
+                    placeholder="输入 6 位数字验证码"
+                    value={verificationCode}
+                    onChange={(e) => setVerificationCode(e.target.value.trim())}
+                    style={{ flex: 1, letterSpacing: "2px", fontWeight: 600 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleSendCode}
+                    disabled={sendingCode || countdown > 0 || !email.trim() || !email.includes("@")}
+                    style={{ whiteSpace: "nowrap", minWidth: "115px", padding: "0 12px", fontSize: 13 }}
+                  >
+                    {sendingCode ? "发送中…" : countdown > 0 ? `${countdown}s 后重发` : "获取验证码"}
+                  </button>
+                </div>
+                {devCodeHint && (
+                  <div style={{ fontSize: 12, marginTop: 6, color: "var(--accent)", background: "rgba(37, 99, 235, 0.08)", padding: "6px 10px", borderRadius: "6px" }}>
+                    <span>💡 模拟测试环境验证码：</span>
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ fontWeight: "bold", textDecoration: "underline", color: "var(--accent)" }}
+                      onClick={() => setVerificationCode(devCodeHint)}
+                    >
+                      {devCodeHint} (点击填入)
+                    </button>
+                  </div>
+                )}
               </div>
+
               <div className="field">
-                <label htmlFor="reset-new-password">新密码</label>
+                <label htmlFor="reset-new-password">设置新密码</label>
                 <input
                   id="reset-new-password"
                   className="input"
@@ -234,6 +312,18 @@ export function LoginView() {
                   placeholder="设置至少 6 位新密码"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="reset-confirm-password">再次确认新密码</label>
+                <input
+                  id="reset-confirm-password"
+                  className="input"
+                  type="password"
+                  placeholder="再次输入新密码确认"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && submit()}
                 />
               </div>
@@ -248,7 +338,21 @@ export function LoginView() {
 
           {error && (
             <div className="login-error" role="alert">
-              {error}
+              <div>{error}</div>
+              {mode === "forgot" && error.includes("尚未注册") && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-block mt8"
+                  style={{ background: "var(--surface)", color: "var(--text)" }}
+                  onClick={() => {
+                    setMode("register");
+                    setError("");
+                    setMessage("");
+                  }}
+                >
+                  去注册此邮箱账号 →
+                </button>
+              )}
             </div>
           )}
 
@@ -260,8 +364,7 @@ export function LoginView() {
               loading ||
               (mode === "login" && (!email.trim() || !password)) ||
               (mode === "register" && (!email.trim() || !password)) ||
-              (mode === "forgot" && !email.trim()) ||
-              (mode === "reset" && (!resetToken.trim() || !newPassword))
+              (mode === "forgot" && (!email.trim() || !verificationCode.trim() || !newPassword || !confirmPassword))
             }
           >
             {loading
@@ -270,15 +373,62 @@ export function LoginView() {
                 ? "登录"
                 : mode === "register"
                   ? "注册并登录"
-                  : mode === "forgot"
-                    ? "获取重置凭证"
-                    : "重置密码并登录"}
+                  : "重置密码并进入工作台"}
           </button>
 
           <p className="muted" style={{ fontSize: 12, textAlign: "center", margin: "14px 0 0" }}>
             支持电脑端与安卓手机端无缝协同，笔记资产自动云端同步
           </p>
         </div>
+  );
+
+  if (isModal) {
+    return (
+      <div className="modal-backdrop" role="dialog" aria-modal="true" style={{ zIndex: 1000 }}>
+        <div
+          className="modal"
+          style={{ maxWidth: 480, padding: "20px 24px", maxHeight: "90vh", overflowY: "auto" }}
+        >
+          {formContent}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="login-page">
+      <aside className="login-hero" aria-hidden>
+        <div className="login-hero-inner">
+          <div className="brand" style={{ padding: 0, margin: 0, border: "none" }}>
+            <BrandLogo size={40} />
+            <div>
+              <div className="brand-name" style={{ color: "#fff" }}>薯光</div>
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.72)" }}>小红书 AI 运营台</div>
+            </div>
+          </div>
+          <h1 className="login-hero-title">
+            从选题到复盘，
+            <br />
+            一个工作台跑通小红书增长。
+          </h1>
+          <ul className="login-hero-list">
+            {HIGHLIGHTS.map((h) => (
+              <li key={h.title}>
+                <span className="login-hero-icon">
+                  <h.icon size={17} aria-hidden />
+                </span>
+                <span>
+                  <strong>{h.title}</strong>
+                  <em>{h.desc}</em>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
+
+      <main className="login-form-wrap">
+        {formContent}
       </main>
     </div>
   );

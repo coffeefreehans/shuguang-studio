@@ -34,15 +34,23 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
 
   useEffect(() => {
     setForm({ ...profile });
-  }, [activeProfileId]);
+  }, [activeProfileId, profile.id, profile.contentTrack, profile.accountName]);
 
   function patch(p: Partial<AccountProfile>) {
     setForm((f) => ({ ...f, ...p }));
   }
 
-  function save() {
-    dispatch({ type: "saveProfile", profile: form });
+  function save(overrideForm?: AccountProfile) {
+    const data = overrideForm || form;
+    dispatch({ type: "saveProfile", profile: data });
     notify("账号资料已保存");
+  }
+
+  function handleSelectTrack(t: string) {
+    const next = { ...form, contentTrack: t };
+    setForm(next);
+    dispatch({ type: "saveProfile", profile: next });
+    notify(`内容赛道已更新为「${t}」并即时同步`);
   }
 
   function saveLlm() {
@@ -62,15 +70,21 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">账号设置</h1>
-          <p className="page-desc">账号档案是生成内容的上下文，越具体，生成结果越贴合。</p>
+          <h1 className="page-title">账号与算力设置</h1>
+          <p className="page-desc">创作者画像档案、AI 智作算力引擎配置与账号鉴权管理。</p>
         </div>
       </div>
 
       <AccountSyncCard notify={notify} />
 
       <div className="card card-pad mt16">
-        <h2 className="card-title">账号档案</h2>
+        <div className="row-between wrap" style={{ marginBottom: 16 }}>
+          <h2 className="card-title mb0">创作者画像档案</h2>
+          <button className="btn btn-sm btn-primary" onClick={() => save()}>
+            <Save size={14} aria-hidden />
+            保存资料
+          </button>
+        </div>
         <div className="grid grid-2">
           <div className="field">
             <label htmlFor="acc-name">账号名称</label>
@@ -79,6 +93,7 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
               className="input"
               value={form.accountName}
               onChange={(e) => patch({ accountName: e.target.value })}
+              onBlur={() => dispatch({ type: "saveProfile", profile: form })}
             />
           </div>
           <div className="field">
@@ -108,6 +123,7 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
               className="input"
               value={form.contentTrack}
               onChange={(e) => patch({ contentTrack: e.target.value })}
+              onBlur={() => dispatch({ type: "saveProfile", profile: form })}
               placeholder="例如：美妆、家居、宠物、健身、母婴…"
             />
             <div className="pill-group mt8">
@@ -116,13 +132,13 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
                   key={t}
                   type="button"
                   className={`pill ${form.contentTrack === t ? "active" : ""}`}
-                  onClick={() => patch({ contentTrack: t })}
+                  onClick={() => handleSelectTrack(t)}
                 >
                   {t}
                 </button>
               ))}
             </div>
-            <span className="hint">赛道可自由输入，上面只是常用建议。</span>
+            <span className="hint">点击标签即时保存并同步右上角，也可直接输入。</span>
           </div>
           <div className="field">
             <label htmlFor="acc-product">产品或服务</label>
@@ -170,16 +186,16 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
             placeholder="例如：引导私信咨询、促成下单"
           />
         </div>
-        <button className="btn btn-primary" onClick={save}>
+        <button className="btn btn-primary" onClick={() => save()}>
           <Save size={16} aria-hidden />
           保存资料
         </button>
       </div>
 
       <div className="card card-pad mt16">
-        <h2 className="card-title">模型设置</h2>
+        <h2 className="card-title">大模型与算力配置</h2>
         <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-          选择内容生成使用的模型，选择全局生效，所有 AI 工具共用。
+          选择驱动小红书 11 大工坊的底层模型。选择全局生效，平台全量工具共用。
         </p>
 
         <div className="stack-12" role="radiogroup" aria-label="模型来源">
@@ -198,17 +214,17 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
             onClick={() => setLlm({ ...llm, provider: "official" })}
           >
             <div className="row-between wrap" style={{ gap: 8 }}>
-              <span className="strong">官方模型</span>
+              <span className="strong">平台官方托管大模型（小红书专属创作引擎）</span>
               <span className={`badge ${state.plan === "free" ? "" : "badge-green"}`}>
-                {state.plan === "free" ? "套餐专享 · 需升级" : "当前使用"}
+                {state.plan === "free" ? "套餐专享 · 需升级" : "当前生效"}
               </span>
             </div>
             <div className="muted mt8" style={{ fontSize: 13 }}>
-              薯光官方提供的模型服务，购买套餐即可使用，开箱即用、无需任何配置。
+              平台官方托管高性能大模型，针对小红书爆款网感、爆款标题与情绪钩子深度自研对齐，开箱即用。
             </div>
             {state.plan === "free" && (
               <div className="mt8" style={{ fontSize: 12, color: "var(--warning)" }}>
-                ⚠ 免费版不可用官方模型生成，升级套餐后解锁。
+                ⚠ 免费版默认使用基础规则引擎，升级 Pro 套餐后全量解锁官方大模型。
               </div>
             )}
           </button>
@@ -228,11 +244,11 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
             onClick={() => setLlm({ ...llm, provider: "openai" })}
           >
             <div className="row-between wrap" style={{ gap: 8 }}>
-              <span className="strong">自定义模型</span>
-              <span className="badge badge-green">OpenAI Chat Completions 协议 · 免平台额度</span>
+              <span className="strong">自定义兼容模型</span>
+              <span className="badge badge-green">OpenAI Chat Completions 协议兼容 · 免平台额度</span>
             </div>
             <div className="muted mt8" style={{ fontSize: 13 }}>
-              接入你自己的模型（如 DeepSeek、通义、本地 Ollama），模型服务商可能单独收费。
+              接入你自己的第三方 API（如 DeepSeek、通义千问、Kimi 或本地 Ollama 等），免消耗平台额度。
             </div>
           </button>
 

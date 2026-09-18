@@ -111,13 +111,19 @@ function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "setPlan":
       return { ...state, plan: action.plan };
-    case "saveProfile":
+    case "saveProfile": {
+      const targetId = action.profile.id || state.activeProfileId || state.profiles[0]?.id || "default";
+      const normalizedProfile = { ...action.profile, id: targetId };
+      const exists = state.profiles.some((p) => p.id === targetId);
+      const profiles = exists
+        ? state.profiles.map((p) => (p.id === targetId ? normalizedProfile : p))
+        : [...state.profiles, normalizedProfile];
       return {
         ...state,
-        profiles: state.profiles.map((p) =>
-          p.id === action.profile.id ? action.profile : p,
-        ),
+        profiles,
+        activeProfileId: targetId,
       };
+    }
     case "addProfile":
       return {
         ...state,

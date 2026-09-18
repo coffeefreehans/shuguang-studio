@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Background Radiant Gradient -->
+    <linearGradient id="sgBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3b57" />
+      <stop offset="45%" stop-color="#ff2442" />
+      <stop offset="100%" stop-color="#d60023" />
+    </linearGradient>
+
+    <!-- Glass Rim Highlight -->
+    <linearGradient id="sgRimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.38" />
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0" />
+    </linearGradient>
+
+    <!-- Star Primary Facets (Bright Crisp White) -->
+    <linearGradient id="sgFacetWhite" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#fff8f9" />
+    </linearGradient>
+
+    <!-- Star Shadow Facets (Soft Rose-Pearl Shading for 3D Jewel Depth) -->
+    <linearGradient id="sgFacetShade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffd9df" />
+      <stop offset="100%" stop-color="#fca9b6" />
+    </linearGradient>
+
+    <!-- Master Shadow Filter -->
+    <filter id="sgShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="22" flood-color="#720013" flood-opacity="0.38" />
+    </filter>
+  </defs>
+
+  <!-- Base Squircle -->
+  <rect width="512" height="512" rx="118" fill="url(#sgBgGrad)" />
+  <!-- Inner Glass Rim -->
+  <rect x="5" y="5" width="502" height="502" rx="114" fill="none" stroke="url(#sgRimGrad)" stroke-width="5" />
+
+  <!-- Master Radiance Star ✦ ("光" - AI Creative Spark) -->
+  <g filter="url(#sgShadow)">
+    <!-- Top-Left Facet -->
+    <path d="M 256 76 C 256 176, 186 256, 86 256 L 256 256 Z" fill="url(#sgFacetWhite)" />
+    <!-- Bottom-Right Facet -->
+    <path d="M 256 436 C 256 336, 326 256, 426 256 L 256 256 Z" fill="url(#sgFacetWhite)" />
+    <!-- Top-Right Facet -->
+    <path d="M 256 76 C 256 176, 326 256, 426 256 L 256 256 Z" fill="url(#sgFacetShade)" />
+    <!-- Bottom-Left Facet -->
+    <path d="M 256 436 C 256 336, 186 256, 86 256 L 256 256 Z" fill="url(#sgFacetShade)" />
+  </g>
+
+  <!-- Companion Sparkle (Top Right ✧) -->
+  <g transform="translate(382, 102)">
+    <path d="M 0 -38 C 0 -14, 14 0, 38 0 C 14 0, 0 14, 0 38 C 0 14, -14 0, -38 0 C -14 0, 0 -14, 0 -38 Z" fill="#ffffff" opacity="0.95" />
+  </g>
+
+  <!-- Micro Accent Spark (Bottom Left) -->
+  <g transform="translate(122, 386)">
+    <path d="M 0 -22 C 0 -8, 8 0, 22 0 C 8 0, 0 8, 0 22 C 0 8, -8 0, -22 0 C -8 0, 0 -8, 0 -22 Z" fill="#ffffff" opacity="0.82" />
+  </g>
+</svg>

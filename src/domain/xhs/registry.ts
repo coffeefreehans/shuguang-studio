@@ -84,7 +84,7 @@ export const TOOLS: ToolMeta[] = [
   { engine: "free", id: "audit", name: "账号体检", tagline: "六维打分，定位增长卡点", stage: "策划" },
   { engine: "free", id: "analytics", name: "笔记复盘", tagline: "拆解单篇数据，沉淀优化规律", stage: "策划" },
   { engine: "ai", id: "titles", name: "爆款标题", tagline: "批量出候选，评分筛选点击钩子", stage: "创作" },
-  { engine: "ai", id: "writer", name: "笔记写作", tagline: "正文框架 + 成稿，适配内容模型", stage: "创作" },
+  { engine: "free+ai", id: "writer", name: "笔记写作", tagline: "正文框架 + 成稿，适配内容模型", stage: "创作" },
   { engine: "free+ai", id: "cover", name: "封面制作", tagline: "提炼卖点，推荐视觉风格提点击", stage: "制作" },
   { engine: "free+ai", id: "layout", name: "图文排版", tagline: "拆多页结构，产出 3:4 排版方案", stage: "制作" },
   { engine: "ai", id: "imaging", name: "AI 配图", tagline: "插图/信息图提示词，系列视觉统一", stage: "制作" },

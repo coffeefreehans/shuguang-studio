@@ -105,6 +105,13 @@ export function apiLogin(
   return request("/auth/login", { body: { email, password } });
 }
 
+export function apiSendCode(
+  email: string,
+  type: "reset" | "register" = "reset",
+): Promise<{ ok: boolean; code?: string; provider?: string; message: string }> {
+  return request("/auth/send-code", { body: { email, type } });
+}
+
 export function apiForgotPassword(
   email: string,
 ): Promise<{ ok: boolean; token?: string; message: string }> {
@@ -112,10 +119,14 @@ export function apiForgotPassword(
 }
 
 export function apiResetPassword(
-  token: string,
+  credentials: { token?: string; email?: string; code?: string } | string,
   newPassword: string,
-): Promise<{ ok: boolean; message: string }> {
-  return request("/auth/reset-password", { body: { token, newPassword } });
+): Promise<{ ok: boolean; message: string; token?: string; user?: ApiUser }> {
+  const body =
+    typeof credentials === "string"
+      ? { token: credentials, newPassword }
+      : { ...credentials, newPassword };
+  return request("/auth/reset-password", { body });
 }
 
 export function apiLogout(token: string): Promise<{ ok: boolean }> {

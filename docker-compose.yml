@@ -25,6 +25,9 @@ services:
       XHS_PROFILE_PATH: /data/xhs-profile
       XHS_HEADLESS: "false"
       XHS_AUTO_SYNC_HOURS: ${XHS_AUTO_SYNC_HOURS:-6}
+      # 邮件发信与找回密码验证码配置
+      MAIL_FROM: ${MAIL_FROM:-"薯光 Rednote Studio <support@nexscp.com>"}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
     volumes:
       - rednote-data:/data
     restart: unless-stopped

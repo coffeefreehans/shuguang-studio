@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
-import { BarChart3, Sparkles, Trash2 } from "lucide-react";
+import { BarChart3, Bookmark, Heart, Send, Sparkles, Trash2 } from "lucide-react";
 import { useStore } from "../store/store";
 import { hasCapability } from "../domain/entitlements";
 import { formatRate, interactionCount, summarize } from "../domain/metrics";
 import { generateAdvice } from "../domain/review";
 import { uid } from "../domain/generator";
 import type { ContentGoal, Note, PerformanceRecord } from "../domain/types";
-import { EmptyState, formatTime } from "./ui";
+import { EmptyState, formatTime, StatCard } from "./ui";
 import { computeInsights } from "../domain/xhs/insights";
 import { InsightsSection } from "./InsightsSection";
 import { ReviewSyncBanner } from "./AutoSyncCard";
@@ -118,22 +118,34 @@ export function ReviewPage({
       </div>
 
       <div className="grid grid-4">
-        <div className="card stat">
-          <div className="stat-label">总互动</div>
-          <div className="stat-value">{summary.interactionCount}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-label">总曝光</div>
-          <div className="stat-value">{summary.viewCount}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-label">点赞率</div>
-          <div className="stat-value">{formatRate(summary.likeRate)}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-label">收藏率</div>
-          <div className="stat-value">{formatRate(summary.favoriteRate)}</div>
-        </div>
+        <StatCard
+          label="总互动数"
+          value={summary.interactionCount}
+          sub="赞+藏+评+转综合互动"
+          icon={<Send size={18} />}
+          colorVariant="coral"
+        />
+        <StatCard
+          label="总曝光量"
+          value={summary.viewCount}
+          sub="已发布笔记累计阅读"
+          icon={<BarChart3 size={18} />}
+          colorVariant="indigo"
+        />
+        <StatCard
+          label="点赞率"
+          value={formatRate(summary.likeRate)}
+          sub="赞阅比表现"
+          icon={<Heart size={18} />}
+          colorVariant="amber"
+        />
+        <StatCard
+          label="收藏率"
+          value={formatRate(summary.favoriteRate)}
+          sub="高价值干货收藏比"
+          icon={<Bookmark size={18} />}
+          colorVariant="emerald"
+        />
       </div>
 
       {insights.hasData && <InsightsSection insights={insights} />}

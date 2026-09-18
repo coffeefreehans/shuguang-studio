@@ -299,18 +299,39 @@ export function HotPostsPage({
       {view === "ranking" && (
       <>
       {/* 快捷粘贴拆解卡片 */}
-      <div className="card card-pad" style={{ marginBottom: 16 }}>
-        <div className="row-between">
-          <h2 className="card-title mb0" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Sparkles size={16} style={{ color: "var(--accent)" }} aria-hidden />
+      <div
+        className="card card-pad"
+        style={{
+          marginBottom: 16,
+          background: "linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%)",
+          border: "1px solid var(--border-strong)",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
+        <div className="row-between wrap" style={{ gap: 8 }}>
+          <h2 className="card-title mb0" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}>
+            <span
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: "var(--radius-sm)",
+                background: "var(--accent-soft)",
+                color: "var(--accent)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Sparkles size={16} aria-hidden />
+            </span>
             粘贴小红书笔记一键 AI 拆解
           </h2>
           <span className="badge badge-green">副轨直通 · 快速提炼</span>
         </div>
-        <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-          输入任意爆款标题、文案或核心观点，AI 自动提炼黄金 3 秒钩子、正文段落骨架与爆款原因并沉淀入库。
+        <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
+          输入任意爆款标题、文案或核心观点，AI 自动提炼黄金 3 秒开头钩子、正文段落骨架与爆款原因并沉淀入库。
         </p>
-        <div className="row wrap mt12">
+        <div className="row wrap mt12" style={{ gap: 8 }}>
           <input
             className="input"
             style={{ flex: 1, minWidth: 260 }}

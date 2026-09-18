@@ -249,6 +249,12 @@ export function getDb(): SqliteDatabase {
         user_id INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS verification_codes (
+        email TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS user_profiles (
         id TEXT NOT NULL,
         user_id INTEGER NOT NULL,
@@ -400,6 +406,34 @@ export function findPasswordReset(
 
 export function deletePasswordReset(token: string): void {
   getDb().prepare("DELETE FROM password_resets WHERE token = ?").run(token);
+}
+
+export function saveVerificationCode(
+  email: string,
+  code: string,
+  expiresAt: number,
+): void {
+  getDb()
+    .prepare(
+      "INSERT OR REPLACE INTO verification_codes (email, code, expires_at, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .run(email.toLowerCase(), code, expiresAt, Date.now());
+}
+
+export function findVerificationCode(
+  email: string,
+): { email: string; code: string; expires_at: number; created_at: number } | undefined {
+  return getDb()
+    .prepare("SELECT * FROM verification_codes WHERE email = ?")
+    .get(email.toLowerCase()) as unknown as
+    | { email: string; code: string; expires_at: number; created_at: number }
+    | undefined;
+}
+
+export function deleteVerificationCode(email: string): void {
+  getDb()
+    .prepare("DELETE FROM verification_codes WHERE email = ?")
+    .run(email.toLowerCase());
 }
 
 export function setUserPlan(id: number, plan: string): void {

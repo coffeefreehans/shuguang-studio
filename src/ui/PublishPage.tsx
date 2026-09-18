@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Bot, Check, Copy, FileDown, Send, Pencil } from "lucide-react";
+import { ArrowLeft, Bot, Check, Clock, Copy, FileDown, Image as ImageIcon, Pencil, Send } from "lucide-react";
 import { useStore } from "../store/store";
 import { PUBLISH_MODE_LABELS, mergePublishChecklist } from "../domain/types";
 import type { PublishMode } from "../domain/types";
 import { apiAutoPublish } from "../api/client";
 import { formatTime } from "./ui";
-import { CalendarCard } from "./PublishExtras";
+import { CalendarCard, QualityGateCard } from "./PublishExtras";
 
 export function PublishPage({
   notify,
@@ -144,45 +144,84 @@ export function PublishPage({
                 const scheduled = packages[n.id].scheduledAt;
                 const dueSoon = scheduled && new Date(scheduled).getTime() - Date.now() < 24 * 3600 * 1000;
                 return (
-                  <div className="list-item" key={n.id} style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
-                    <div className="row-between" style={{ gap: 8 }}>
-                      <div className="list-item-title">{n.selectedTitle}</div>
-                    </div>
-                    <div className="row wrap" style={{ gap: 6 }}>
-                      <span className="badge">{n.track}</span>
-                      <span className="badge">{n.goal}</span>
-                      <span className={`badge ${(packages[n.id].mode ?? "text") === "images" ? "badge-red" : ""}`}>
-                        {PUBLISH_MODE_LABELS[packages[n.id].mode ?? "text"]}
-                      </span>
-                      {scheduled && (
-                        <span className={`badge ${dueSoon ? "badge-red" : ""}`}>
-                          {dueSoon ? "即将发布 " : "排期 "}
-                          {scheduled.slice(5, 16).replace("T", " ")}
-                        </span>
-                      )}
-                    </div>
-                    <div className="row" style={{ gap: 6 }}>
-                      <button className="btn btn-sm btn-primary" onClick={() => setSelectedId(n.id)}>
-                        打开发布包
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => copyText(n.selectedTitle, "标题")}
-                      >
-                        复制标题
-                      </button>
-                      {scheduled && (
-                        <button
-                          className="btn btn-sm"
-                          onClick={() => {
-                            const pkg = packages[n.id];
-                            dispatch({ type: "setPackage", pkg: { ...pkg, scheduledAt: null } });
-                            notify("已取消排期，可在日历重新排");
+                  <div
+                    className={`publish-queue-item ${selectedId === n.id ? "active" : ""}`}
+                    key={n.id}
+                  >
+                    <div className="row" style={{ gap: 12, alignItems: "flex-start", width: "100%" }}>
+                      {n.coverThumb ? (
+                        <img
+                          src={n.coverThumb}
+                          alt="封面"
+                          style={{
+                            width: 48,
+                            height: 64,
+                            objectFit: "cover",
+                            borderRadius: "var(--radius-sm)",
+                            flexShrink: 0,
+                            border: "1px solid var(--border)",
+                          }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 48,
+                            height: 64,
+                            borderRadius: "var(--radius-sm)",
+                            background: "var(--surface-2)",
+                            border: "1px solid var(--border)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                            color: "var(--text-3)",
                           }}
                         >
-                          取消排期
-                        </button>
+                          <ImageIcon size={20} />
+                        </div>
                       )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="list-item-title" style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>
+                          {n.selectedTitle}
+                        </div>
+                        <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+                          <span className="badge">{n.track}</span>
+                          <span className="badge">{n.goal}</span>
+                          <span className={`badge ${(packages[n.id].mode ?? "text") === "images" ? "badge-red" : "badge-indigo"}`}>
+                            {PUBLISH_MODE_LABELS[packages[n.id].mode ?? "text"]}
+                          </span>
+                          {scheduled && (
+                            <span className={`badge ${dueSoon ? "badge-red" : "badge-amber"}`}>
+                              <Clock size={11} aria-hidden style={{ verticalAlign: -1, marginRight: 3 }} />
+                              {dueSoon ? "即将发布 " : "排期 "}
+                              {scheduled.slice(5, 16).replace("T", " ")}
+                            </span>
+                          )}
+                        </div>
+                        <div className="row wrap" style={{ gap: 6 }}>
+                          <button className="btn btn-sm btn-primary" onClick={() => setSelectedId(n.id)}>
+                            打开发布包
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => copyText(n.selectedTitle, "标题")}
+                          >
+                            复制标题
+                          </button>
+                          {scheduled && (
+                            <button
+                              className="btn btn-sm"
+                              onClick={() => {
+                                const pkg = packages[n.id];
+                                dispatch({ type: "setPackage", pkg: { ...pkg, scheduledAt: null } });
+                                notify("已取消排期，可在日历重新排");
+                              }}
+                            >
+                              取消排期
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
@@ -194,12 +233,12 @@ export function PublishPage({
                 <h2 className="card-title mt16">已发布（{published.length}）</h2>
                 <div className="list">
                   {published.map((n) => (
-                    <div className="list-item" key={n.id}>
+                    <div className="list-item" key={n.id} style={{ padding: "12px 14px" }}>
                       <div className="list-item-main">
-                        <div className="list-item-title">{n.selectedTitle}</div>
+                        <div className="list-item-title" style={{ fontSize: 14 }}>{n.selectedTitle}</div>
                         <div className="list-item-meta">
                           {packages[n.id].publishedAt
-                            ? formatTime(packages[n.id].publishedAt as number)
+                            ? `发布于 ${formatTime(packages[n.id].publishedAt as number)}`
                             : ""}
                         </div>
                       </div>
@@ -220,20 +259,21 @@ export function PublishPage({
             {activeNote && activePkg ? (
               <div style={{ maxWidth: 1100, margin: "0 auto" }}>
                 {/* 头部：标题 + 返回 + 发布形态 */}
-                <div className="card card-pad">
-                  <div className="row-between wrap" style={{ gap: 8 }}>
-                    <h2 className="card-title mb0">{activeNote.selectedTitle}</h2>
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => {
-                        setSelectedId(null);
-                        setLink("");
-                      }}
-                    >
-                      ← 返回列表
-                    </button>
-                  </div>
-                  <div className="mt8">
+                <div className="card card-pad" style={{ marginBottom: 16 }}>
+                  <div className="row-between wrap" style={{ gap: 12 }}>
+                    <div>
+                      <button
+                        className="btn btn-sm mb8"
+                        onClick={() => {
+                          setSelectedId(null);
+                          setLink("");
+                        }}
+                      >
+                        <ArrowLeft size={14} aria-hidden />
+                        返回列表
+                      </button>
+                      <h2 className="card-title mb0" style={{ fontSize: 18 }}>{activeNote.selectedTitle}</h2>
+                    </div>
                     <div className="pill-group" role="group" aria-label="发布形态">
                       <button
                         type="button"
@@ -253,10 +293,12 @@ export function PublishPage({
                   </div>
                 </div>
 
-                <div className="grid grid-2 mt16" style={{ alignItems: "start" }}>
+                <div className="publish-grid">
                   {/* 左栏：发布内容素材 */}
                   <div className="card card-pad">
-                    <h2 className="card-title">发布内容</h2>
+                    <QualityGateCard note={activeNote} />
+
+                    <h2 className="card-title mt16">发布内容素材</h2>
 
                     {activeMode === "images" && (
                       <div className="field">
@@ -266,14 +308,36 @@ export function PublishPage({
                             <div className="row wrap mt8" style={{ gap: 8 }}>
                               {activeNote.coverThumb && (
                                 <div style={{ textAlign: "center" }}>
-                                  <img src={activeNote.coverThumb} alt="封面" style={{ width: 81, height: 108, objectFit: "cover", borderRadius: 6 }} />
-                                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>封面</div>
+                                  <img
+                                    src={activeNote.coverThumb}
+                                    alt="封面"
+                                    style={{
+                                      width: 84,
+                                      height: 112,
+                                      objectFit: "cover",
+                                      borderRadius: "var(--radius-sm)",
+                                      border: "1px solid var(--border)",
+                                      boxShadow: "var(--shadow-xs)",
+                                    }}
+                                  />
+                                  <div className="muted mt4" style={{ fontSize: 11 }}>封面</div>
                                 </div>
                               )}
                               {(activeNote.layoutThumbs ?? []).map((t, i) => (
                                 <div key={i} style={{ textAlign: "center" }}>
-                                  <img src={t} alt={`第 ${i + 1} 页`} style={{ width: 81, height: 108, objectFit: "cover", borderRadius: 6 }} />
-                                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>P{i + 1}</div>
+                                  <img
+                                    src={t}
+                                    alt={`第 ${i + 1} 页`}
+                                    style={{
+                                      width: 84,
+                                      height: 112,
+                                      objectFit: "cover",
+                                      borderRadius: "var(--radius-sm)",
+                                      border: "1px solid var(--border)",
+                                      boxShadow: "var(--shadow-xs)",
+                                    }}
+                                  />
+                                  <div className="muted mt4" style={{ fontSize: 11 }}>P{i + 1}</div>
                                 </div>
                               ))}
                             </div>
@@ -299,7 +363,7 @@ export function PublishPage({
                     <div className="field">
                       <span className="hint">标题</span>
                       <div className="row-between" style={{ gap: 8 }}>
-                        <div className="strong">{activeNote.selectedTitle}</div>
+                        <div className="strong" style={{ fontSize: 15 }}>{activeNote.selectedTitle}</div>
                         <button
                           className="btn btn-sm"
                           style={{ flexShrink: 0 }}
@@ -315,7 +379,7 @@ export function PublishPage({
                       <span className="hint">
                         {activeMode === "images" ? "笔记描述（建议精简粘贴，完整内容已在图片里）" : "正文"}
                       </span>
-                      <div className="copy-block">{activeNote.bodyText}</div>
+                      <div className="copy-block" style={{ whiteSpace: "pre-wrap" }}>{activeNote.bodyText}</div>
                       <button
                         className="btn btn-sm mt8"
                         onClick={() => copyText(activeNote.bodyText, activeMode === "images" ? "描述" : "正文")}
@@ -328,7 +392,7 @@ export function PublishPage({
                     <div className="field">
                       <span className="hint">话题标签</span>
                       <div className="row-between" style={{ gap: 8 }}>
-                        <div className="strong">
+                        <div className="strong" style={{ color: "var(--accent)" }}>
                           {activeNote.tags.map((t) => `#${t}`).join(" ")}
                         </div>
                         <button
@@ -346,51 +410,69 @@ export function PublishPage({
 
                     <div className="field">
                       <span className="hint">封面文案</span>
-                      <div className="strong">{activeNote.coverText}</div>
+                      <div className="strong">{activeNote.coverText || "未设置"}</div>
                     </div>
 
                     <div className="field">
                       <span className="hint">评论引导</span>
-                      <div className="strong">{activeNote.commentGuide}</div>
+                      <div className="strong">{activeNote.commentGuide || "未设置"}</div>
                     </div>
                   </div>
 
                   {/* 右栏：发布安排与操作 */}
                   <div>
                     <div className="card card-pad">
-                      <h2 className="card-title">发布安排</h2>
+                      <h2 className="card-title">快速发布操作</h2>
+                      <div style={{ marginBottom: 14 }}>
+                        <button
+                          type="button"
+                          className="publish-hero-action"
+                          style={{ width: "100%" }}
+                          onClick={() =>
+                            copyText(
+                              `${activeNote.selectedTitle}\n\n${activeNote.bodyText}\n\n${activeNote.tags.map((t) => `#${t}`).join(" ")}`,
+                              "完整发布包",
+                            )
+                          }
+                        >
+                          <Copy size={16} aria-hidden />
+                          复制完整发布包
+                        </button>
+                      </div>
+
+                      <h2 className="card-title mt16">发布安排</h2>
 
                       <div className="field">
                         <span className="hint">排期时间（显示在内容日历；建议晚间 19-22 点流量高峰）</span>
                         <div className="row" style={{ gap: 6 }}>
-                        <input
-                          className="input"
-                          type="datetime-local"
-                          value={activePkg.scheduledAt ?? ""}
-                          onChange={(e) =>
-                            dispatch({
-                              type: "setPackage",
-                              pkg: {
-                                ...activePkg,
-                                scheduledAt: e.target.value || null,
-                              },
-                            })
-                          }
-                          aria-label="排期时间"
-                        />
-                        {activePkg.scheduledAt && (
-                          <button
-                            className="btn btn-sm"
-                            onClick={() =>
+                          <input
+                            className="input"
+                            type="datetime-local"
+                            value={activePkg.scheduledAt ?? ""}
+                            onChange={(e) =>
                               dispatch({
                                 type: "setPackage",
-                                pkg: { ...activePkg, scheduledAt: null },
+                                pkg: {
+                                  ...activePkg,
+                                  scheduledAt: e.target.value || null,
+                                },
                               })
                             }
-                          >
-                            清除
-                          </button>
-                        )}
+                            aria-label="排期时间"
+                          />
+                          {activePkg.scheduledAt && (
+                            <button
+                              className="btn btn-sm"
+                              onClick={() =>
+                                dispatch({
+                                  type: "setPackage",
+                                  pkg: { ...activePkg, scheduledAt: null },
+                                })
+                              }
+                            >
+                              清除
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -405,22 +487,10 @@ export function PublishPage({
                         />
                       </div>
 
-                      <div className="row wrap mt8">
-                        <button className="btn btn-primary" onClick={() => markPublished(activeNote.id)}>
+                      <div className="row wrap mt12" style={{ gap: 8 }}>
+                        <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => markPublished(activeNote.id)}>
                           <Check size={16} aria-hidden />
                           标记已发布
-                        </button>
-                        <button
-                          className="btn"
-                          onClick={() =>
-                            copyText(
-                              `${activeNote.selectedTitle}\n\n${activeNote.bodyText}\n\n${activeNote.tags.map((t) => `#${t}`).join(" ")}`,
-                              "完整发布包",
-                            )
-                          }
-                        >
-                          <Copy size={16} aria-hidden />
-                          复制完整发布包
                         </button>
                       </div>
                     </div>

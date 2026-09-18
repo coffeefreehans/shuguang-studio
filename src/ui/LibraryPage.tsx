@@ -337,111 +337,95 @@ export function LibraryPage({
                   ? { cls: "badge-amber", text: "门禁有建议" }
                   : { cls: "badge-green", text: "门禁通过" };
             return (
-              <div className="card card-pad mb16" key={n.id}>
-                <div style={{ display: "flex", gap: 14 }}>
-                  <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                    {n.coverThumb ? (
-                      <img
-                        src={n.coverThumb}
-                        alt="封面"
-                        style={{ width: 60, height: 80, objectFit: "cover", borderRadius: 6 }}
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          width: 60,
-                          height: 80,
-                          borderRadius: 6,
-                          border: "1px dashed var(--border-strong)",
-                          display: "grid",
-                          placeItems: "center",
-                          color: "var(--text-3)",
-                        }}
-                        aria-label="暂无封面"
-                      >
-                        <ImageIcon size={18} aria-hidden />
-                      </div>
-                    )}
-                    {(n.layoutThumbs?.length ?? 0) > 0 && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        {n.layoutThumbs!.slice(0, 2).map((t, i) => (
-                          <img
-                            key={i}
-                            src={t}
-                            alt={`排版页 ${i + 1}`}
-                            style={{ width: 34, height: 45, objectFit: "cover", borderRadius: 4 }}
-                          />
-                        ))}
-                        <span className="muted" style={{ fontSize: 10, textAlign: "center" }}>
-                          {n.layoutThumbs!.length}页
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-                    <div className="row wrap" style={{ gap: 6 }}>
-                      <span className={`badge ${n.status === "published" ? "badge-green" : n.status === "ready" ? "badge-red" : ""}`}>
-                        {STATUS_LABELS[n.status]}
-                      </span>
-                      {(n.labels ?? []).map((l) => (
-                        <span key={l} className="badge badge-amber">{l}</span>
-                      ))}
-                      <span className="badge">{n.track}</span>
-                      <span className={`badge ${gateBadge.cls}`} title={gate.summary}>
-                        {gateBadge.text}
-                      </span>
-                      <span className="muted" style={{ fontSize: 12 }}>
-                        编辑于 {formatTime(n.updatedAt)}
-                      </span>
+              <div className="library-card mb16" key={n.id}>
+                <div className="library-thumb-wrap">
+                  {n.coverThumb ? (
+                    <img
+                      src={n.coverThumb}
+                      alt="封面"
+                      className="library-thumb"
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        display: "grid",
+                        placeItems: "center",
+                        color: "var(--text-3)",
+                      }}
+                      aria-label="暂无封面"
+                    >
+                      <ImageIcon size={22} aria-hidden />
                     </div>
+                  )}
+                </div>
 
-                    <div className="strong" style={{ fontSize: 15 }}>{n.selectedTitle || n.topicTitle}</div>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      {n.bodyText.replace(/\n/g, " ").slice(0, 60)}
-                      {n.bodyText.length > 60 ? "…" : ""}
-                    </div>
-
+                <div className="library-main">
+                  <div className="row wrap" style={{ gap: 6, marginBottom: 6 }}>
+                    <span className={`badge ${n.status === "published" ? "badge-green" : n.status === "ready" ? "badge-red" : ""}`}>
+                      {STATUS_LABELS[n.status]}
+                    </span>
+                    {(n.labels ?? []).map((l) => (
+                      <span key={l} className="badge badge-amber">{l}</span>
+                    ))}
+                    <span className="badge">{n.track}</span>
+                    <span className={`badge ${gateBadge.cls}`} title={gate.summary}>
+                      {gateBadge.text}
+                    </span>
                     {pkg?.scheduledAt && (
-                      <span className="badge badge-red" style={{ alignSelf: "flex-start" }}>
+                      <span className="badge badge-red">
                         排期 {pkg.scheduledAt.slice(5, 16).replace("T", " ")}
                       </span>
                     )}
+                    <span className="muted" style={{ fontSize: 11.5, marginLeft: "auto" }}>
+                      编辑于 {formatTime(n.updatedAt)}
+                    </span>
+                  </div>
 
-                    <div className="row wrap" style={{ gap: 6, marginTop: 2 }}>
-                      <button className="btn btn-sm btn-primary" onClick={() => openEdit(n)}>
-                        编辑
-                      </button>
-                      {n.status !== "published" &&
-                        (pkg ? (
-                          <button className="btn btn-sm btn-primary" onClick={() => onNavigate("publish")}>
-                            <PackageCheck size={14} aria-hidden />
-                            打开发布包
-                          </button>
-                        ) : (
-                          <button
-                            className="btn btn-sm btn-primary"
-                            onClick={() => setPkgNote(n)}
-                          >
-                            <Send size={14} aria-hidden />
-                            生成发布包
-                          </button>
-                        ))}
-                      {n.status === "published" && (
-                        <button className="btn btn-sm" onClick={() => onNavigate("review")}>
-                          去复盘
+                  <div className="library-title">{n.selectedTitle || n.topicTitle}</div>
+                  <div className="library-snippet">
+                    {n.bodyText.replace(/\n/g, " ").slice(0, 100)}
+                    {n.bodyText.length > 100 ? "…" : ""}
+                  </div>
+
+                  <div className="library-actions-row">
+                    <button className="btn btn-sm btn-primary" onClick={() => openEdit(n)}>
+                      编辑内容
+                    </button>
+                    {n.status !== "published" &&
+                      (pkg ? (
+                        <button className="btn btn-sm" onClick={() => onNavigate("publish")}>
+                          <PackageCheck size={14} aria-hidden />
+                          打开发布包
                         </button>
-                      )}
-                      {canShare && (
-                        <button className="btn btn-sm" onClick={() => openShare(n)}>
-                          <Share2 size={14} aria-hidden />
-                          分享
+                      ) : (
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => setPkgNote(n)}
+                        >
+                          <Send size={14} aria-hidden />
+                          生成发布包
                         </button>
-                      )}
-                      <button className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(n.id)}>
-                        <Trash2 size={14} aria-hidden />
+                      ))}
+                    {n.status === "published" && (
+                      <button className="btn btn-sm" onClick={() => onNavigate("review")}>
+                        去复盘
                       </button>
-                    </div>
+                    )}
+                    {canShare && (
+                      <button className="btn btn-sm btn-ghost" onClick={() => openShare(n)}>
+                        <Share2 size={14} aria-hidden />
+                        分享
+                      </button>
+                    )}
+                    <button
+                      className="btn btn-sm btn-ghost btn-danger"
+                      onClick={() => setConfirmDelete(n.id)}
+                      title="删除"
+                      aria-label="删除此内容"
+                      style={{ marginLeft: "auto" }}
+                    >
+                      <Trash2 size={14} aria-hidden />
+                    </button>
                   </div>
                 </div>
               </div>

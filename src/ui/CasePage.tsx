@@ -1,5 +1,18 @@
 import { useMemo, useState } from "react";
-import { BookOpen, Copy, ExternalLink, Flame, Plus, Search, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Flame,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { useStore } from "../store/store";
 import { uid } from "../domain/generator";
 import {
@@ -51,9 +64,6 @@ export function CasePage({
   const [sourceFilter, setSourceFilter] = useState<"all" | "builtin" | "hot" | "custom">("all");
   const [sortBy, setSortBy] = useState<"heat" | "used" | "interaction">("heat");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [activeTab, setActiveTab] = useState<"all" | "hot" | "builtin">("all");
-  void activeTab;
-  void setActiveTab;
   const [modal, setModal] = useState<{ case: CaseTemplate | null } | null>(null);
   const [form, setForm] = useState<CaseForm>({ ...EMPTY_FORM });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -108,11 +118,11 @@ export function CasePage({
     const term = q.trim().toLowerCase();
     const list = rankedCases.filter((c) => {
       if (sourceFilter === "builtin" && !c.builtin) return false;
-      if (sourceFilter === "hot" && c.builtin) return false;
-      if (sourceFilter === "custom" && c.builtin) return false;
+      if (sourceFilter === "hot" && (!c.sourceTitle || c.builtin)) return false;
+      if (sourceFilter === "custom" && (c.builtin || Boolean(c.sourceTitle))) return false;
       if (goalFilter !== "all" && !c.goals.includes(goalFilter)) return false;
       if (term) {
-        const hay = `${c.name} ${c.description} ${c.exampleTitle} ${c.track}`.toLowerCase();
+        const hay = `${c.name} ${c.description} ${c.exampleTitle} ${c.track} ${c.hook}`.toLowerCase();
         if (!hay.includes(term)) return false;
       }
       return true;
@@ -215,245 +225,363 @@ export function CasePage({
 
   return (
     <div>
+      {/* 顶部标题与主要操作 */}
       <div className="page-head">
         <div>
-          <h1 className="page-title">案例库</h1>
+          <h1 className="page-title">对标案例库</h1>
           <p className="page-desc">
             爆款不是抄标题，是套文案骨架：开头钩子 + 正文推进 + 写法技巧 + 爆款逻辑。生成时选一个直接套用。
           </p>
         </div>
-        <div className="row wrap">
-          <button className="btn" onClick={() => onNavigate("ranking")}>
-            <TrendingUp size={16} aria-hidden />
+        <div className="row wrap" style={{ gap: 10, flexShrink: 0 }}>
+          <button
+            className="btn"
+            onClick={() => onNavigate("ranking")}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            <TrendingUp size={15} aria-hidden />
             去热榜 AI 拆解
           </button>
-          <button className="btn btn-primary" onClick={openNew}>
-            <Plus size={16} aria-hidden />
+          <button
+            className="btn btn-primary"
+            onClick={openNew}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            <Plus size={15} aria-hidden />
             新建案例
           </button>
         </div>
       </div>
 
+      {/* 历史爆款推荐横幅 */}
       {recommended && (
-        <div
-          className="card card-pad"
-          style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
-        >
-          <div className="row-between wrap" style={{ gap: 8 }}>
-            <div style={{ fontSize: 13 }}>
-              <span className="strong">你的爆款结构：</span>
-              你已用「{recommended.name}」写过 {recommended.usedCount} 篇，平均互动 {recommended.avgInteraction}。
+        <div className="case-recommended-banner mb16">
+          <div className="case-rec-left">
+            <div className="case-rec-badge">
+              <Sparkles size={13} aria-hidden />
+              <span>你的爆款结构</span>
             </div>
-            <button className="btn btn-sm btn-primary" onClick={() => useForGenerate(recommended)}>
-              <Sparkles size={14} aria-hidden />
-              再写一篇
-            </button>
+            <div className="case-rec-info">
+              <span className="case-rec-name">「{recommended.name}」</span>
+              <span className="case-rec-meta">
+                历史已套用 <strong>{recommended.usedCount}</strong> 篇 · 平均互动量{" "}
+                <strong>{recommended.avgInteraction}</strong>
+              </span>
+            </div>
           </div>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => useForGenerate(recommended)}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            <Sparkles size={13} aria-hidden />
+            以此再写一篇
+          </button>
         </div>
       )}
 
-      <div className="card card-pad">
-        <div className="row wrap" style={{ gap: 10 }}>
-          <div className="row" style={{ flex: 1, minWidth: 200 }}>
-            <Search size={16} style={{ color: "var(--text-3)" }} aria-hidden />
+      {/* 筛选与搜索工具卡片 */}
+      <div className="card case-filter-bar">
+        <div className="row-between wrap" style={{ gap: 12 }}>
+          <div className="case-search-box">
+            <Search size={16} className="case-search-icon" aria-hidden />
             <input
-              className="input"
-              style={{ maxWidth: 260 }}
-              placeholder="搜索案例名、示例标题、赛道"
+              className="input case-search-input"
+              placeholder="搜索案例名、开头钩子、示例标题、赛道..."
               value={q}
               onChange={(e) => setQ(e.target.value)}
               aria-label="搜索案例"
             />
+            {q && (
+              <button
+                className="case-search-clear"
+                onClick={() => setQ("")}
+                title="清空搜索"
+                aria-label="清空搜索"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
-          <select
-            className="select"
-            style={{ maxWidth: 130 }}
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
-            aria-label="案例来源"
-          >
-            <option value="all">全部来源</option>
-            <option value="builtin">经典骨架</option>
-            <option value="hot">热榜拆解</option>
-            <option value="custom">我的自定义</option>
-          </select>
-          <select
-            className="select"
-            style={{ maxWidth: 130 }}
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            aria-label="排序方式"
-          >
-            <option value="heat">按综合热度</option>
-            <option value="used">按我的使用次数</option>
-            <option value="interaction">按复盘互动</option>
-          </select>
+
+          <div className="row wrap" style={{ gap: 10 }}>
+            <div className="case-filter-select-wrap">
+              <span className="case-filter-label">来源:</span>
+              <select
+                className="select case-select"
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
+                aria-label="案例来源"
+              >
+                <option value="all">全部来源</option>
+                <option value="builtin">经典骨架</option>
+                <option value="hot">热榜拆解</option>
+                <option value="custom">我的自定义</option>
+              </select>
+            </div>
+
+            <div className="case-filter-select-wrap">
+              <span className="case-filter-label">排序:</span>
+              <select
+                className="select case-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                aria-label="排序方式"
+              >
+                <option value="heat">按综合热度</option>
+                <option value="used">按使用次数</option>
+                <option value="interaction">按复盘互动</option>
+              </select>
+            </div>
+          </div>
         </div>
-        <div className="pill-group mt8">
-          <button
-            className={`pill ${goalFilter === "all" ? "active" : ""}`}
-            onClick={() => setGoalFilter("all")}
-          >
-            全部目标
-          </button>
-          {GOALS.map((g) => (
+
+        <div className="case-goals-bar mt12">
+          <div className="pill-group">
             <button
-              key={g}
-              className={`pill ${goalFilter === g ? "active" : ""}`}
-              onClick={() => setGoalFilter(g)}
+              className={`pill ${goalFilter === "all" ? "active" : ""}`}
+              onClick={() => setGoalFilter("all")}
             >
-              {g}
+              全部目标
             </button>
-          ))}
+            {GOALS.map((g) => (
+              <button
+                key={g}
+                className={`pill ${goalFilter === g ? "active" : ""}`}
+                onClick={() => setGoalFilter(g)}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+
+          <div className="case-counter muted">
+            已筛选 <span className="strong" style={{ color: "var(--accent)" }}>{filteredCases.length}</span> 个案例骨架
+          </div>
         </div>
       </div>
 
-      <div className="mt16">
+      {/* 案例网格容器 */}
+      <div className="case-grid mt16">
         {filteredCases.length === 0 && (
-          <div className="empty">
-            <BookOpen size={24} className="empty-icon" aria-hidden />
-            <div className="strong">没有匹配的案例</div>
-            <div className="mt8">换个关键词或清除筛选试试</div>
+          <div className="empty" style={{ gridColumn: "1 / -1" }}>
+            <BookOpen size={32} className="empty-icon" aria-hidden />
+            <div className="strong" style={{ fontSize: 16 }}>没有匹配的案例骨架</div>
+            <div className="mt8 muted">换个关键词或清除目标分类筛选试试</div>
           </div>
         )}
-        {filteredCases.map((c) => (
-          <div className="card card-pad mb16" key={c.id}>
-            <div className="row-between wrap">
-              <div>
-                <h2 className="card-title mb0" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  {c.name}
-                  {c.builtin ? (
-                    <span className="badge">经典骨架</span>
-                  ) : c.sourceTitle ? (
-                    <span className="badge badge-green">来自热榜拆解</span>
-                  ) : (
-                    <span className="badge badge-amber">我的自定义</span>
-                  )}
-                  <span
-                    className="badge badge-red"
-                    style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
-                    title="综合热榜来源与你的复盘表现计算"
-                  >
-                    <Flame size={12} aria-hidden />
-                    热度 {c.dynamicHeat}
-                  </span>
-                </h2>
-                <div className="muted mt4" style={{ fontSize: 13 }}>
-                  {c.description}
+
+        {filteredCases.map((c) => {
+          const isExpanded = expandedIds.has(c.id);
+
+          // 提取骨架推进微步骤
+          const stepPills = c.outline.map((step) => {
+            const clean = step.replace(/^[·•\-]\s*/, "");
+            const colonIdx = clean.search(/[:：]/);
+            if (colonIdx > 0 && colonIdx <= 6) {
+              return clean.slice(0, colonIdx);
+            }
+            return clean.slice(0, 5);
+          });
+
+          return (
+            <div className="case-card-v2" key={c.id}>
+              {/* 卡片头部 */}
+              <div className="case-card-top">
+                <div className="case-card-title-group">
+                  <div className="case-card-title-row">
+                    <h2 className="case-card-name">{c.name}</h2>
+                    {c.builtin ? (
+                      <span className="case-badge case-badge-builtin">经典骨架</span>
+                    ) : c.sourceTitle ? (
+                      <span className="case-badge case-badge-hot">热榜拆解</span>
+                    ) : (
+                      <span className="case-badge case-badge-custom">自定义</span>
+                    )}
+                  </div>
+                  <div className="case-card-desc">{c.description}</div>
                 </div>
-              </div>
-              <div className="row wrap mt8">
-                <button
-                  className="btn btn-sm btn-primary"
-                  onClick={() => useForGenerate(c)}
+
+                <div
+                  className="case-card-heat-pill"
+                  title="综合热榜来源与你的复盘表现计算"
                 >
-                  <Sparkles size={14} aria-hidden />
-                  套用此案例生成
-                </button>
-                <button className="btn btn-sm" onClick={() => duplicate(c)}>
-                  <Copy size={14} aria-hidden />
-                  复制
-                </button>
-                {!c.builtin && (
-                  <>
-                    <button className="btn btn-sm" onClick={() => openEdit(c)}>
-                      编辑
-                    </button>
-                    <button
-                      className="btn btn-sm btn-danger"
-                      onClick={() => setConfirmDelete(c.id)}
-                    >
-                      <Trash2 size={14} aria-hidden />
-                      删除
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {c.sourceTitle && (
-              <div
-                className="mt8 row-between"
-                style={{
-                  background: "var(--surface-2)",
-                  padding: "6px 12px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                }}
-              >
-                <span className="muted">
-                  来源参考：<span className="strong">{c.sourceTitle}</span>
-                  {c.sourceAuthor ? ` (@${c.sourceAuthor})` : ""}
-                </span>
-                {c.sourceUrl && (
-                  <a
-                    href={c.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ color: "var(--accent)", display: "inline-flex", alignItems: "center", gap: 2 }}
-                  >
-                    原文链接 <ExternalLink size={12} aria-hidden />
-                  </a>
-                )}
-              </div>
-            )}
-
-            <div className="mt8" style={{ fontSize: 13 }}>
-              <div>
-                <span className="muted">示例：</span>
-                {c.exampleTitle}
-                <span className="muted" style={{ marginLeft: 8 }}>
-                  （{c.track}）
-                </span>
-              </div>
-              <div className="row wrap mt8" style={{ gap: 6 }}>
-                {c.goals.map((g) => (
-                  <span key={g} className="badge">{g}</span>
-                ))}
-              </div>
-            </div>
-
-            {expandedIds.has(c.id) && (
-              <div className="mt12" style={{ fontSize: 13 }}>
-                <div>
-                  <span className="strong">黄金 3 秒钩子：</span>
-                  {c.hook}
+                  <Flame size={13} className="case-heat-icon" aria-hidden />
+                  <span className="case-heat-val">{c.dynamicHeat}</span>
+                  <span className="case-heat-label">热度</span>
                 </div>
-                <div className="mt8 strong">正文段落骨架：</div>
-                <div className="muted" style={{ paddingLeft: 12 }}>
-                  {c.outline.map((o) => (
-                    <div key={o}>{o.replace(/^·\s*/, "→ ")}</div>
+              </div>
+
+              {/* 示例标题 */}
+              <div className="case-card-example">
+                <span className="case-example-tag">示例</span>
+                <span className="case-example-title" title={c.exampleTitle}>
+                  {c.exampleTitle}
+                </span>
+                {c.track && <span className="case-example-track">{c.track}</span>}
+              </div>
+
+              {/* 黄金 3 秒钩子 */}
+              <div className="case-hook-card">
+                <div className="case-hook-header">
+                  <span className="case-hook-badge">⚡ 黄金 3 秒开头钩子</span>
+                </div>
+                <div className="case-hook-text">“ {c.hook} ”</div>
+              </div>
+
+              {/* 骨架推进微流程 */}
+              <div className="case-steps-flow">
+                <span className="case-steps-label">推进骨架:</span>
+                <div className="case-steps-track">
+                  {stepPills.map((step, idx) => (
+                    <span key={idx} className="case-step-chip">
+                      <span className="case-step-num">{idx + 1}</span>
+                      <span className="case-step-name">{step}</span>
+                      {idx < stepPills.length - 1 && (
+                        <span className="case-step-arrow">→</span>
+                      )}
+                    </span>
                   ))}
                 </div>
-                <div className="mt8">
-                  <span className="strong">写法要点：</span>
-                  {c.writingTips}
+              </div>
+
+              {/* 展开的深度拆解抽屉 */}
+              {isExpanded && (
+                <div className="case-detail-drawer">
+                  {/* 正文段落骨架 */}
+                  <div className="case-drawer-section">
+                    <div className="case-drawer-title">正文段落推进骨架</div>
+                    <div className="case-outline-list">
+                      {c.outline.map((o, idx) => (
+                        <div key={idx} className="case-outline-item">
+                          <span className="case-outline-idx">{idx + 1}</span>
+                          <span className="case-outline-content">
+                            {o.replace(/^[·•\-]\s*/, "")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 写法技巧要点 */}
+                  {c.writingTips && (
+                    <div className="case-drawer-section">
+                      <div className="case-drawer-title">写法要点与技巧</div>
+                      <div className="case-drawer-body">{c.writingTips}</div>
+                    </div>
+                  )}
+
+                  {/* 为什么能爆 */}
+                  {c.why && (
+                    <div className="case-drawer-section">
+                      <div className="case-drawer-title case-drawer-why">
+                        为什么能爆（底层逻辑）
+                      </div>
+                      <div className="case-drawer-body">{c.why}</div>
+                    </div>
+                  )}
+
+                  {/* 避坑提醒 */}
+                  {c.avoid && c.avoid !== "（未填写）" && (
+                    <div className="case-drawer-section">
+                      <div className="case-drawer-title case-drawer-avoid">避坑提醒</div>
+                      <div className="case-drawer-body">{c.avoid}</div>
+                    </div>
+                  )}
+
+                  {/* 来源热榜文章参考 */}
+                  {c.sourceTitle && (
+                    <div className="case-source-bar">
+                      <span className="case-source-txt">
+                        参考来源：<strong>{c.sourceTitle}</strong>
+                        {c.sourceAuthor ? ` (@${c.sourceAuthor})` : ""}
+                      </span>
+                      {c.sourceUrl && (
+                        <a
+                          href={c.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="case-source-link"
+                        >
+                          原文链接 <ExternalLink size={12} aria-hidden />
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="mt8">
-                  <span className="strong" style={{ color: "var(--success)" }}>
-                    为什么能爆：
-                  </span>
-                  {c.why}
+              )}
+
+              {/* 卡片底栏操作 */}
+              <div className="case-card-footer">
+                <div className="case-card-tags">
+                  {c.goals.map((g) => (
+                    <span key={g} className="badge">
+                      {g}
+                    </span>
+                  ))}
+                  {c.usedCount > 0 && (
+                    <span className="case-used-hint" title="你在历史复盘中已套用该案例">
+                      已用 {c.usedCount} 篇
+                    </span>
+                  )}
+                </div>
+
+                <div className="case-card-actions">
+                  <button
+                    className="case-toggle-btn"
+                    onClick={() => toggleExpanded(c.id)}
+                    aria-expanded={isExpanded}
+                  >
+                    {isExpanded ? (
+                      <>
+                        收起骨架 <ChevronUp size={13} aria-hidden />
+                      </>
+                    ) : (
+                      <>
+                        查看完整骨架 <ChevronDown size={13} aria-hidden />
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => duplicate(c)}
+                    title="复制为自定义案例"
+                  >
+                    <Copy size={13} aria-hidden />
+                    复制
+                  </button>
+
+                  {!c.builtin && (
+                    <>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => openEdit(c)}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        className="btn btn-sm btn-ghost btn-danger"
+                        onClick={() => setConfirmDelete(c.id)}
+                        title="删除自定义案例"
+                      >
+                        <Trash2 size={13} aria-hidden />
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    className="btn btn-sm btn-primary case-cta-btn"
+                    onClick={() => useForGenerate(c)}
+                  >
+                    <Sparkles size={14} aria-hidden />
+                    以此套用生成
+                  </button>
                 </div>
               </div>
-            )}
-
-            <div className="row-between mt12 wrap" style={{ gap: 8 }}>
-              <button
-                className="btn btn-sm btn-ghost"
-                onClick={() => toggleExpanded(c.id)}
-                aria-expanded={expandedIds.has(c.id)}
-              >
-                {expandedIds.has(c.id) ? "收起骨架" : "查看完整骨架"}
-              </button>
-              {c.usedCount > 0 && (
-                <span className="strong" style={{ color: "var(--accent)", fontSize: 12 }}>
-                  你已用过 {c.usedCount} 次 · 平均互动 {c.avgInteraction}
-                </span>
-              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {modal && (
