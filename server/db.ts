@@ -440,10 +440,10 @@ export function setUserPlan(id: number, plan: string): void {
   getDb().prepare("UPDATE users SET plan = ? WHERE id = ?").run(plan, id);
 }
 
-export function incrementGenerateCount(id: number): void {
+export function incrementGenerateCount(id: number, amount: number = 1): void {
   getDb()
-    .prepare("UPDATE users SET generate_count = generate_count + 1 WHERE id = ?")
-    .run(id);
+    .prepare("UPDATE users SET generate_count = ROUND(generate_count + ?, 1) WHERE id = ?")
+    .run(amount, id);
 }
 
 export function createSession(token: string, userId: number, expiresAt: number): void {

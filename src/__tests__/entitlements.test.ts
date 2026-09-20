@@ -25,14 +25,14 @@ describe("entitlements", () => {
   });
 
   it("quotas are monotonic by tier", () => {
-    expect(getQuota("free", "content.generate")).toBe(20);
-    expect(getQuota("pro", "content.generate")).toBe(100);
-    expect(getQuota("team", "content.generate")).toBe(500);
+    expect(getQuota("free", "content.generate")).toBe(50);
+    expect(getQuota("pro", "content.generate")).toBe(1000);
+    expect(getQuota("team", "content.generate")).toBe(3000);
   });
 
   it("quotaRemaining clamps at zero", () => {
     expect(quotaRemaining("free", "content.generate", 99)).toBe(0);
-    expect(quotaRemaining("pro", "content.generate", 30)).toBe(70);
+    expect(quotaRemaining("pro", "content.generate", 300)).toBe(700);
   });
 
   it("free is limited to one account", () => {

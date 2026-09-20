@@ -275,14 +275,14 @@ export function Dashboard({
           {/* 本月额度监控 */}
           <div className="card card-pad quota-widget-card">
             <div className="row-between">
-              <h2 className="card-title mb0">AI 智作算力额度</h2>
-              <span className="badge badge-blue">剩余 {remaining} 次</span>
+              <h2 className="card-title mb0">AI 智作算力积分</h2>
+              <span className="badge badge-blue">剩余 {remaining} 积分</span>
             </div>
             <div className="quota-metric-row mt14">
               <div className="quota-big-num">
                 <span className="quota-used">{used}</span>
                 <span className="quota-slash">/</span>
-                <span className="quota-total">{quota} 次</span>
+                <span className="quota-total">{quota} 积分</span>
               </div>
               <span className="quota-pct-pill">已用 {quotaPercent}%</span>
             </div>
@@ -295,8 +295,8 @@ export function Dashboard({
             </div>
 
             <div className="quota-meta-foot mt10">
-              <span>每月 1 日重置周期</span>
-              <span>自定义模型免额度</span>
+              <span>每月重置周期</span>
+              <span>自定义模型免扣积分</span>
             </div>
           </div>
 

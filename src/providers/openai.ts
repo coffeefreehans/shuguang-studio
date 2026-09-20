@@ -75,9 +75,42 @@ const TOOL_PROMPTS: Record<ToolCall["tool"], string> = {
 
 const DEAI_INSTRUCTION = `额外要求（去 AI 味）：禁止使用「总而言之/综上所述/值得一提的是/众所周知/首先其次最后/让我们一起」等 AI 惯用语；多用口语短句和具体细节，删掉空泛收尾；像真实用户在分享，不像在写报告。`;
 
+export interface TokenUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  prompt_cache_hit_tokens?: number;
+  prompt_cache_miss_tokens?: number;
+}
+
+/**
+ * 根据 DeepSeek 官方计费标准与 4 倍利润法则计算应扣除的用户积分：
+ * 100 积分 = 1 元。扣除积分 = API实际成本(元) * 100 * 4 = API实际成本 * 400。
+ * 官方标准（人民币 / 100万 tokens）：
+ * - 缓存命中输入：0.04 元 / 1M
+ * - 缓存未命中输入：2.00 元 / 1M
+ * - 输出：8.00 元 / 1M
+ */
+export function calculateCreditsFromUsage(usage?: TokenUsage): number {
+  if (!usage) return 2.5;
+  const inTokens = usage.prompt_tokens ?? 0;
+  const outTokens = usage.completion_tokens ?? 0;
+  const hitTokens = usage.prompt_cache_hit_tokens ?? 0;
+  const missTokens =
+    usage.prompt_cache_miss_tokens ?? Math.max(0, inTokens - hitTokens);
+
+  const costRmb =
+    (hitTokens * 0.04 + missTokens * 2.0 + outTokens * 8.0) / 1_000_000;
+  const credits = costRmb * 400;
+  // 保留 1 位小数，最低扣 0.1 积分
+  return Math.max(0.1, Math.round(credits * 10) / 10);
+}
+
 export class OpenAIProvider implements GenerationProvider {
   readonly id = "openai";
   readonly label: string;
+  public lastUsage?: TokenUsage;
+  public lastCredits: number = 0;
 
   constructor(private config: LlmConfig) {
     this.label = `OpenAI 兼容（${config.model || "未设置模型"}）`;
@@ -241,7 +274,14 @@ ${DEAI_INSTRUCTION}`;
     }
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: TokenUsage;
     };
+    if (data.usage) {
+      this.lastUsage = data.usage;
+      this.lastCredits = calculateCreditsFromUsage(data.usage);
+    } else {
+      this.lastCredits = 2.5; // 缺省保底
+    }
     return data.choices?.[0]?.message?.content ?? "";
   }
 }

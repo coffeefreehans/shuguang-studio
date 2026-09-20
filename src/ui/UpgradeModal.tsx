@@ -18,7 +18,8 @@ import { BILLING_ENABLED } from "../config";
 
 const COMPARISON_PLANS: Plan[] = ["free", "pro"];
 
-const ROWS: Array<{ cap: Capability; label: string }> = [
+const ROWS: Array<{ cap: Capability | "credits"; label: string }> = [
+  { cap: "credits", label: "每月算力积分" },
   { cap: "account.multiple", label: "多账号档案" },
   { cap: "content.batch", label: "批量生成" },
   { cap: "publish.queue", label: "发布队列与排期" },
@@ -130,7 +131,11 @@ export function UpgradeModal({
                   <td>{row.label}</td>
                   {COMPARISON_PLANS.map((p) => (
                     <td key={p}>
-                      {hasCapability(p, row.cap) ? (
+                      {row.cap === "credits" ? (
+                        <span style={{ fontWeight: 600, color: p === "pro" ? "var(--primary)" : "inherit" }}>
+                          {p === "free" ? "50 积分 (试用)" : "1,000 积分 / 月"}
+                        </span>
+                      ) : hasCapability(p, row.cap) ? (
                         <Check size={16} style={{ color: "#15803d" }} aria-label="支持" />
                       ) : (
                         <span className="muted" aria-label="不支持">—</span>

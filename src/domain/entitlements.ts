@@ -36,7 +36,7 @@ export function hasCapability(plan: Plan, cap: Capability): boolean {
 export type Quota = "content.generate" | "account.count";
 
 const QUOTA_TIERS: Record<Quota, Record<Plan, number>> = {
-  "content.generate": { free: 20, pro: 100, team: 500 },
+  "content.generate": { free: 50, pro: 1000, team: 3000 },
   "account.count": { free: 1, pro: 10, team: 50 },
 };
 
@@ -49,5 +49,5 @@ export function quotaRemaining(
   q: Quota,
   used: number,
 ): number {
-  return Math.max(0, getQuota(plan, q) - used);
+  return Math.max(0, Math.round((getQuota(plan, q) - used) * 10) / 10);
 }

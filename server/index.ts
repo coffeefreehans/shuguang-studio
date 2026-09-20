@@ -217,12 +217,17 @@ function userPayload(user: UserRow) {
   const quota = getQuota(plan, "content.generate");
   const sub = latestActiveSubscription(user.id);
   const poolModels = getPoolModels();
+  const creditsUsed = Math.round(user.generate_count * 10) / 10;
+  const creditsRemaining = Math.max(0, Math.round((quota - creditsUsed) * 10) / 10);
   return {
     email: user.email,
     plan,
-    generateCount: user.generate_count,
+    creditsUsed,
+    creditsQuota: quota,
+    creditsRemaining,
+    generateCount: creditsUsed,
     quota,
-    remaining: quotaRemaining(plan, "content.generate", user.generate_count),
+    remaining: creditsRemaining,
     subscription: sub
       ? { plan: sub.plan, expiresAt: sub.expires_at }
       : null,
@@ -763,7 +768,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       const plan = user.plan as Plan;
       if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "生成额度已用完，请升级套餐");
+        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
       if (plan === "free") {
         return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
@@ -774,8 +779,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const goal = body.goal as never;
       const count = Number(body.count ?? 6);
       const topics = await provider.generateTopics(profile, goal, count);
-      incrementGenerateCount(user.id);
-      send(res, 200, { topics, usage: userPayload(findUserById(user.id)!) });
+      const credits = provider.lastCredits || 1.0;
+      incrementGenerateCount(user.id, credits);
+      send(res, 200, { topics, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 
@@ -786,7 +792,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       const plan = user.plan as Plan;
       if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "生成额度已用完，请升级套餐");
+        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
       if (plan === "free") {
         return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
@@ -808,8 +814,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         topicTitle,
         caseTemplate,
       );
-      incrementGenerateCount(user.id);
-      send(res, 200, { note, usage: userPayload(findUserById(user.id)!) });
+      const credits = provider.lastCredits || 2.5;
+      incrementGenerateCount(user.id, credits);
+      send(res, 200, { note, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 
@@ -824,7 +831,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
       }
       if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "生成额度已用完，请升级套餐");
+        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
       const body = await readJson(req);
       const provider = new PoolProvider(plan, body.model);
@@ -852,7 +859,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           topicTitle,
           caseTemplate,
         );
-        incrementGenerateCount(user.id);
+        const credits = provider.lastCredits || 2.5;
+        incrementGenerateCount(user.id, credits);
 
         const fullText = note.bodyText;
         const chunkSize = 15;
@@ -898,18 +906,21 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         rawCase && typeof rawCase === "object"
           ? (rawCase as CaseTemplate)
           : undefined;
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < count) {
-        return sendError(res, 402, "生成额度不足，请升级套餐");
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < count * 2) {
+        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
       const topics = await provider.generateTopics(profile, goal, count);
+      let totalBatchCredits = provider.lastCredits || 1.0;
       const notes = [];
       for (const t of topics) {
         notes.push(
           await provider.generateNote(profile, goal, t, caseTemplate),
         );
-        incrementGenerateCount(user.id);
+        totalBatchCredits += (provider.lastCredits || 2.5);
       }
-      send(res, 200, { notes, usage: userPayload(findUserById(user.id)!) });
+      const roundedCredits = Math.round(totalBatchCredits * 10) / 10;
+      incrementGenerateCount(user.id, roundedCredits);
+      send(res, 200, { notes, creditsDeducted: roundedCredits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 
@@ -1043,7 +1054,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const useOfficial =
         (engine === "ai" || engine === "free+ai") && plan !== "free";
       if (useOfficial && quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "生成额度已用完，请升级套餐");
+        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
       let call: ToolCall;
       try {
@@ -1053,8 +1064,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       const provider = useOfficial ? new PoolProvider(plan, body.model) : LOCAL_PROVIDER;
       const result = await provider.runTool(call);
-      if (useOfficial) incrementGenerateCount(user.id);
-      send(res, 200, { result, usage: userPayload(findUserById(user.id)!) });
+      let toolCredits = 0;
+      if (useOfficial) {
+        toolCredits = (provider as PoolProvider).lastCredits || 1.5;
+        incrementGenerateCount(user.id, toolCredits);
+      }
+      send(res, 200, { result, creditsDeducted: toolCredits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 

@@ -13,11 +13,11 @@ export interface PeriodMeta {
   badge?: string;
 }
 
-/** Pro 单价 99 元/月：季付省 16%，年付省 33% */
+/** Pro 单价 39 元/月：季付省 15%，年付省 36%（送 1,000 积分/月） */
 export const PRO_PERIODS: PeriodMeta[] = [
-  { id: "monthly", months: 1, label: "月付", priceCents: 9900 },
-  { id: "quarterly", months: 3, label: "季付", priceCents: 24900, badge: "省 16%" },
-  { id: "yearly", months: 12, label: "年付", priceCents: 79900, badge: "省 33%" },
+  { id: "monthly", months: 1, label: "月付", priceCents: 3900 },
+  { id: "quarterly", months: 3, label: "季付", priceCents: 9900, badge: "省 15%" },
+  { id: "yearly", months: 12, label: "年付", priceCents: 29900, badge: "省 36%" },
 ];
 
 export function isBillingPeriod(v: string): v is BillingPeriod {
@@ -40,7 +40,7 @@ export function monthlyEquivalentCents(meta: PeriodMeta): number {
 
 /** 对比按月付的省钱比例（百分比整数）。 */
 export function savingsPercent(meta: PeriodMeta): number {
-  const full = 9900 * meta.months;
+  const full = 3900 * meta.months;
   if (full <= meta.priceCents) return 0;
   return Math.round(((full - meta.priceCents) / full) * 100);
 }
@@ -50,11 +50,11 @@ export function isPurchasablePlan(plan: string): boolean {
   return plan === "pro";
 }
 
-/** Stripe 收款价（美元/分）：约按 ¥1 ≈ $0.14 定价，后台可随汇率调整 */
+/** Stripe 收款价（美元/分）：约按 ¥1 ≈ $0.15 定价，后台可随汇率调整 */
 export const STRIPE_PRICES: Record<BillingPeriod, number> = {
-  monthly: 1390,   // $13.90 / 月
-  quarterly: 3490, // $34.90 / 季
-  yearly: 10990,   // $109.90 / 年
+  monthly: 590,    // $5.90 / 月
+  quarterly: 1490, // $14.90 / 季
+  yearly: 4490,    // $44.90 / 年
 };
 
 export function stripePriceCents(period: BillingPeriod): number {

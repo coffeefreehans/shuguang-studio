@@ -713,13 +713,13 @@ export function PortalHome({
               <div className="bm-price-amount">
                 <span className="curr">¥</span>
                 <span className="num">0</span>
-                <span className="per">/ 永久体验</span>
+                <span className="per">/ 注册即送 50 积分</span>
               </div>
               <p className="bm-price-note">适合个人创作者日常零散探索</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 基础 AI 生成（15 篇/月）</li>
+                <li><Check size={14} /> 注册送 50 积分（可写 3~4 篇全链路笔记）</li>
                 <li><Check size={14} /> 常用选题与标题生成</li>
-                <li><Check size={14} /> 基础违规词检测</li>
+                <li><Check size={14} /> 基础违规词检测与合规排查</li>
                 <li><Check size={14} /> 本地安全数据存储</li>
               </ul>
               <button className="bm-btn-outline" onClick={() => onEnterConsole()}>
@@ -733,40 +733,42 @@ export function PortalHome({
               <div className="bm-price-tier">Pro 专业版</div>
               <div className="bm-price-amount">
                 <span className="curr">¥</span>
-                <span className="num">99</span>
-                <span className="per">/ 月（或 ${(stripePriceCents("monthly") / 100).toFixed(2)}）</span>
+                <span className="num">39</span>
+                <span className="per">/ 月（年付折合 ¥24.9/月 或 ${(stripePriceCents("monthly") / 100).toFixed(2)}）</span>
               </div>
-              <p className="bm-price-note">全功能解锁 · 创作者生产力套件</p>
+              <p className="bm-price-note">全功能解锁 · 创作者爆款生产力套件</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 100 篇/月 高额度深度生成</li>
+                <li><Check size={14} /> 每月 1,000 积分（可写 78 篇全套爆款笔记）</li>
                 <li><Check size={14} /> 全部 11 大工坊功能无限制解锁</li>
-                <li><Check size={14} /> 官方托管深度创作大模型通道</li>
-                <li><Check size={14} /> 3:4 竖版多图排版导出与自动发布</li>
-                <li><Check size={14} /> 优先算力通道与专属技术支持</li>
+                <li><Check size={14} /> 官方托管 DeepSeek 深度创作模型通道</li>
+                <li><Check size={14} /> 3:4 竖版多图排版导出与一键自动发布</li>
+                <li><Check size={14} /> 多账号人设档案管理与优先算力</li>
               </ul>
               <button className="bm-btn-primary" onClick={onUpgrade}>
                 立即升级 Pro
               </button>
             </div>
 
-            {/* Enterprise 卡片 */}
+            {/* Team / Enterprise 卡片 */}
             <div className="bm-price-card">
-              <div className="bm-price-tier">团队 / 企业私有化</div>
+              <div className="bm-price-tier">Team 矩阵专业版</div>
               <div className="bm-price-amount">
-                <span className="num" style={{ fontSize: 30 }}>定制方案</span>
+                <span className="curr">¥</span>
+                <span className="num">99</span>
+                <span className="per">/ 月（年付 ¥799 / 年）</span>
               </div>
-              <p className="bm-price-note">适合 MCN 机构与品牌团队自建</p>
+              <p className="bm-price-note">适合工作室、机构与矩阵操盘手</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 独立私有化部署（Docker / K8s）</li>
-                <li><Check size={14} /> 自有大模型与 API 池深度集成</li>
-                <li><Check size={14} /> 多成员权限与矩阵账号调度</li>
+                <li><Check size={14} /> 每月 3,000 积分（可写 230 篇全套爆款）</li>
+                <li><Check size={14} /> 10 个账号矩阵管理与批量排期流水线</li>
+                <li><Check size={14} /> 多成员权限与矩阵内容协作空间</li>
                 <li><Check size={14} /> 专属工程师一对一保障支持</li>
               </ul>
               <button
                 className="bm-btn-outline"
-                onClick={() => window.open("mailto:support@nexscp.com?subject=企业定制咨询")}
+                onClick={() => window.open("mailto:support@nexscp.com?subject=Team矩阵版咨询")}
               >
-                联系团队
+                咨询开通
               </button>
             </div>
           </div>

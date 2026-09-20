@@ -158,14 +158,23 @@ export async function withPoolFailover<T>(
 export class PoolProvider implements GenerationProvider {
   readonly id = "official-pool";
   readonly label = "官方模型";
+  public lastCredits: number = 0;
+  public lastUsage?: unknown;
 
   constructor(
     private plan: string,
     private requested: unknown,
   ) {}
 
-  private withFailover<R>(fn: (p: GenerationProvider) => Promise<R>): Promise<R> {
-    return withPoolFailover(this.plan, this.requested, fn);
+  private async withFailover<R>(fn: (p: GenerationProvider) => Promise<R>): Promise<R> {
+    return withPoolFailover(this.plan, this.requested, async (p) => {
+      const res = await fn(p);
+      if (p instanceof OpenAIProvider) {
+        this.lastCredits = p.lastCredits;
+        this.lastUsage = p.lastUsage;
+      }
+      return res;
+    });
   }
 
   generateTopics(

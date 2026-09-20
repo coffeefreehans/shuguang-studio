@@ -98,9 +98,9 @@ export function AIStudioPage({
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {official && !isFree && <span className="badge badge-blue">官方大模型 · 额度 {remaining}/{quota}</span>}
+          {official && !isFree && <span className="badge badge-blue">官方大模型 · 剩余 {remaining}/{quota} 积分</span>}
           {official && isFree && <span className="badge badge-amber">官方模型专享 · 当前为基础引擎执行</span>}
-          {!official && <span className="badge badge-green">自定义模型 · 免额度直连</span>}
+          {!official && <span className="badge badge-green">自定义模型 · 免扣积分直连</span>}
         </div>
       </div>
 

@@ -21,13 +21,13 @@ describe("billing", () => {
 
   it("定价与折扣计算", () => {
     const [m, q, y] = PRO_PERIODS;
-    expect(m.priceCents).toBe(9900);
-    expect(q.priceCents).toBeLessThan(9900 * 3);
-    expect(y.priceCents).toBeLessThan(9900 * 12);
+    expect(m.priceCents).toBe(3900);
+    expect(q.priceCents).toBeLessThan(3900 * 3);
+    expect(y.priceCents).toBeLessThan(3900 * 12);
     expect(savingsPercent(m)).toBe(0);
-    expect(savingsPercent(q)).toBe(16);
-    expect(savingsPercent(y)).toBe(33);
-    expect(monthlyEquivalentCents(y)).toBe(Math.round(79900 / 12));
+    expect(savingsPercent(q)).toBe(15);
+    expect(savingsPercent(y)).toBe(36);
+    expect(monthlyEquivalentCents(y)).toBe(Math.round(29900 / 12));
   });
 
   it("到期时间按 30 天/月顺延", () => {
