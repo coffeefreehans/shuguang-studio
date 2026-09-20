@@ -352,9 +352,9 @@ export function Dashboard({
               <Zap size={14} aria-hidden />
               <span>Pro 专业算力赋能</span>
             </div>
-            <h3 className="pro-feature-title">解锁 AI 批量生产与矩阵调度</h3>
+            <h3 className="pro-feature-title">解锁 AI 批量创作与深度复盘</h3>
             <p className="pro-feature-desc">
-              独占官方大模型高并发算力通道，支持批量生成选题、定时发布排期队列与作品全景复盘。
+              专享官方大模型高并发算力通道，支持一键批量生成选题成稿、作品全景数据复盘与改写建议。
             </p>
             <button className="btn btn-sm btn-primary mt10" onClick={onUpgrade}>
               查看套餐特权

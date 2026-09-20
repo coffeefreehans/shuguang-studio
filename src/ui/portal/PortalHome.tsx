@@ -337,7 +337,7 @@ export function PortalHome({
               <div className="xhs-card-body">
                 <h3 className="xhs-card-title">自动发布与数据复盘</h3>
                 <p className="xhs-card-desc">
-                  支持 Chromium 托管定时发布与排期队列，自动同步笔记表现与曝光漏斗，沉淀可复制的爆款规律。
+                  支持 Chromium 驱动一键自动发布与数据同步，深度分析笔记表现与曝光漏斗，沉淀可复制的爆款规律。
                 </p>
 
                 {/* 拟真自动化调度状态监控窗 (脉冲雷达) */}
@@ -742,7 +742,7 @@ export function PortalHome({
                 <li><Check size={14} /> 全部 11 大工坊功能无限制解锁</li>
                 <li><Check size={14} /> 官方托管 DeepSeek 深度创作模型通道</li>
                 <li><Check size={14} /> 3:4 竖版多图排版导出与一键自动发布</li>
-                <li><Check size={14} /> 多账号人设档案管理与优先算力</li>
+                <li><Check size={14} /> 一键批量生成一周 7 篇成稿与智能复盘建议</li>
               </ul>
               <button className="bm-btn-primary" onClick={onUpgrade}>
                 立即升级 Pro
@@ -760,8 +760,8 @@ export function PortalHome({
               <p className="bm-price-note">适合工作室、机构与矩阵操盘手</p>
               <ul className="bm-price-features">
                 <li><Check size={14} /> 每月 3,000 积分（可写 230 篇全套爆款）</li>
-                <li><Check size={14} /> 10 个账号矩阵管理与批量排期流水线</li>
-                <li><Check size={14} /> 多成员权限与矩阵内容协作空间</li>
+                <li><Check size={14} /> 多成员团队协作空间与内容资产共享</li>
+                <li><Check size={14} /> 批量内容生产工作流与团队授权</li>
                 <li><Check size={14} /> 专属工程师一对一保障支持</li>
               </ul>
               <button
