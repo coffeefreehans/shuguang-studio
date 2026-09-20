@@ -71,9 +71,46 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">账号与算力设置</h1>
-          <p className="page-desc">创作者画像档案、AI 智作算力引擎配置与账号鉴权管理。</p>
+          <p className="page-desc">云端账号、创作者画像档案与 AI 智作算力引擎配置。</p>
         </div>
       </div>
+
+      {apiEnabled && state.auth && (
+        <div className="card card-pad mt16">
+          <h2 className="card-title">云端账号</h2>
+          <div className="row-between wrap" style={{ gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span>
+                已登录：<span className="strong">{state.auth.email}</span>
+              </span>
+              <span className={`badge ${state.plan === "pro" ? "badge-blue" : ""}`}>
+                {state.plan === "pro" ? "Pro 专业版" : "免费版"}
+              </span>
+              {expiresAt ? (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  订阅到期：{new Date(expiresAt).toLocaleDateString()}
+                </span>
+              ) : null}
+            </div>
+            <button
+              className="btn"
+              onClick={async () => {
+                try {
+                  await apiLogout(state.auth!.token);
+                } catch {
+                  /* ignore */
+                }
+                dispatch({ type: "setAuth", auth: null });
+                dispatch({ type: "setPlan", plan: "free" });
+                dispatch({ type: "setGenerate", count: 0 });
+                notify("已退出登录");
+              }}
+            >
+              退出登录
+            </button>
+          </div>
+        </div>
+      )}
 
       <AccountSyncCard notify={notify} />
 
@@ -215,16 +252,14 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
           >
             <div className="row-between wrap" style={{ gap: 8 }}>
               <span className="strong">平台官方托管大模型（小红书专属创作引擎）</span>
-              <span className={`badge ${state.plan === "free" ? "" : "badge-green"}`}>
-                {state.plan === "free" ? "套餐专享 · 需升级" : "当前生效"}
-              </span>
+              <span className="badge badge-green">当前生效</span>
             </div>
             <div className="muted mt8" style={{ fontSize: 13 }}>
               平台官方托管高性能大模型，针对小红书爆款网感、爆款标题与情绪钩子深度自研对齐，开箱即用。
             </div>
             {state.plan === "free" && (
-              <div className="mt8" style={{ fontSize: 12, color: "var(--warning)" }}>
-                ⚠ 免费版默认使用基础规则引擎，升级 Pro 套餐后全量解锁官方大模型。
+              <div className="mt8" style={{ fontSize: 12, color: "var(--primary)" }}>
+                💡 免费试用包含 50 算力积分，升级 Pro 套餐后每月享有 1,000 积分与独占高并发加速通道。
               </div>
             )}
           </button>
@@ -300,37 +335,6 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
         </button>
       </div>
 
-      {apiEnabled && state.auth && (
-        <div className="card card-pad mt16">
-          <h2 className="card-title">云端账号</h2>
-          <div className="row-between">
-            <span>
-              已登录：<span className="strong">{state.auth.email}</span>
-              {expiresAt ? (
-                <span className="muted" style={{ marginLeft: 8 }}>
-                  订阅到期：{new Date(expiresAt).toLocaleString()}
-                </span>
-              ) : null}
-            </span>
-            <button
-              className="btn"
-              onClick={async () => {
-                try {
-                  await apiLogout(state.auth!.token);
-                } catch {
-                  /* ignore */
-                }
-                dispatch({ type: "setAuth", auth: null });
-                dispatch({ type: "setPlan", plan: "free" });
-                dispatch({ type: "setGenerate", count: 0 });
-                notify("已退出登录");
-              }}
-            >
-              退出登录
-            </button>
-          </div>
-        </div>
-      )}
 
       <div className="card card-pad mt16">
         <h2 className="card-title">危险操作</h2>
