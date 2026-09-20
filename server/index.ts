@@ -770,18 +770,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
         return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
-      if (plan === "free") {
-        return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
-      }
       const body = await readJson(req);
-      const provider = new PoolProvider(plan, body.model);
-      const profile = (body.profile ?? {}) as never;
-      const goal = body.goal as never;
-      const count = Number(body.count ?? 6);
-      const topics = await provider.generateTopics(profile, goal, count);
-      const credits = provider.lastCredits || 1.0;
-      incrementGenerateCount(user.id, credits);
-      send(res, 200, { topics, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
+      try {
+        const provider = new PoolProvider(plan, body.model);
+        const profile = (body.profile ?? {}) as never;
+        const goal = body.goal as never;
+        const count = Number(body.count ?? 6);
+        const topics = await provider.generateTopics(profile, goal, count);
+        const credits = provider.lastCredits || 1.0;
+        incrementGenerateCount(user.id, credits);
+        send(res, 200, { topics, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
+      } catch (err) {
+        sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+      }
       return;
     }
 
@@ -794,29 +795,30 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
         return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
-      if (plan === "free") {
-        return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
-      }
       const body = await readJson(req);
-      const provider = new PoolProvider(plan, body.model);
-      const profile = (body.profile ?? {}) as never;
-      const goal = body.goal as never;
-      const topicTitle = String(body.topicTitle ?? "");
-      const rawCase = body.caseTemplate;
-      const caseTemplate =
-        rawCase && typeof rawCase === "object"
-          ? (rawCase as CaseTemplate)
-          : undefined;
-      let note;
-      note = await provider.generateNote(
-        profile,
-        goal,
-        topicTitle,
-        caseTemplate,
-      );
-      const credits = provider.lastCredits || 2.5;
-      incrementGenerateCount(user.id, credits);
-      send(res, 200, { note, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
+      try {
+        const provider = new PoolProvider(plan, body.model);
+        const profile = (body.profile ?? {}) as never;
+        const goal = body.goal as never;
+        const topicTitle = String(body.topicTitle ?? "");
+        const rawCase = body.caseTemplate;
+        const caseTemplate =
+          rawCase && typeof rawCase === "object"
+            ? (rawCase as CaseTemplate)
+            : undefined;
+        let note;
+        note = await provider.generateNote(
+          profile,
+          goal,
+          topicTitle,
+          caseTemplate,
+        );
+        const credits = provider.lastCredits || 2.5;
+        incrementGenerateCount(user.id, credits);
+        send(res, 200, { note, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
+      } catch (err) {
+        sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+      }
       return;
     }
 
@@ -827,9 +829,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      if (plan === "free") {
-        return sendError(res, 402, "官方模型是套餐专享功能，请升级套餐或使用自定义模型");
-      }
       if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
         return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
@@ -1046,14 +1045,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const user = authUser(req);
       const plan = user.plan as Plan;
       const body = await readJson(req);
-      // 按工具引擎定位分流：
-      //   free    = 规则引擎全程免费（零额度）
-      //   free+ai = 免费版规则引擎执行；套餐用户走官方模型池 AI 生成
-      //   ai      = 必须大模型；套餐用户走池，免费用户回退本地规则引擎（流程可走，产出为模板级）
       const engine = getToolMeta(toolId).engine;
-      const useOfficial =
-        (engine === "ai" || engine === "free+ai") && plan !== "free";
-      if (useOfficial && quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
+      const isAiTool = engine === "ai" || engine === "free+ai";
+      if (isAiTool && quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
         return sendError(res, 402, "积分不足，请升级套餐或补充积分");
       }
       let call: ToolCall;
@@ -1062,14 +1056,20 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       } catch (err) {
         return sendError(res, 400, err instanceof Error ? err.message : "无效的工具输入");
       }
-      const provider = useOfficial ? new PoolProvider(plan, body.model) : LOCAL_PROVIDER;
-      const result = await provider.runTool(call);
-      let toolCredits = 0;
-      if (useOfficial) {
-        toolCredits = (provider as PoolProvider).lastCredits || 1.5;
-        incrementGenerateCount(user.id, toolCredits);
+      if (isAiTool) {
+        try {
+          const provider = new PoolProvider(plan, body.model);
+          const result = await provider.runTool(call);
+          const toolCredits = provider.lastCredits || 1.5;
+          incrementGenerateCount(user.id, toolCredits);
+          send(res, 200, { result, creditsDeducted: toolCredits, usage: userPayload(findUserById(user.id)!) });
+        } catch (err) {
+          sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+        }
+      } else {
+        const result = await LOCAL_PROVIDER.runTool(call);
+        send(res, 200, { result, creditsDeducted: 0, usage: userPayload(findUserById(user.id)!) });
       }
-      send(res, 200, { result, creditsDeducted: toolCredits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 

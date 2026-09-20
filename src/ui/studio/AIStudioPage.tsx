@@ -64,7 +64,6 @@ export function AIStudioPage({
   preset?: StudioPreset | null;
 }) {
   const { state } = useStore();
-  const isFree = state.plan === "free";
   const profile = getActiveProfile(state);
   const [activeTool, setActiveTool] = useState<ToolId | null>(preset?.tool ?? null);
   const [toolPreset, setToolPreset] = useState<Record<string, unknown> | undefined>(preset?.input);
@@ -98,8 +97,7 @@ export function AIStudioPage({
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {official && !isFree && <span className="badge badge-blue">官方大模型 · 剩余 {remaining}/{quota} 积分</span>}
-          {official && isFree && <span className="badge badge-amber">官方模型专享 · 当前为基础引擎执行</span>}
+          {official && <span className="badge badge-blue">官方大模型 · 剩余 {remaining}/{quota} 积分</span>}
           {!official && <span className="badge badge-green">自定义模型 · 免扣积分直连</span>}
         </div>
       </div>

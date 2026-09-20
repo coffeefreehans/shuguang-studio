@@ -77,17 +77,14 @@ describe("providers runTool", () => {
     expect(writer.tags.length).toBeGreaterThan(0);
   });
 
-  it("OpenAIProvider 模型失败时降级本地引擎（结构完整）", async () => {
+  it("OpenAIProvider 模型网络失败时抛出错误，禁止静默伪造兜底", async () => {
     const broken = new OpenAIProvider({
       provider: "openai",
       baseUrl: "http://localhost:1",
       model: "x",
       apiKey: "",
     });
-    for (const call of CALLS) {
-      const result = await broken.runTool(call);
-      expect(result).toBeTruthy();
-    }
+    await expect(broken.runTool(CALLS[0])).rejects.toThrow();
   });
 
   it("OpenAIProvider 解析模型 JSON 并兜底缺失字段", async () => {

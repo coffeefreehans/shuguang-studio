@@ -1,5 +1,4 @@
 import type { LlmConfig } from "../domain/llm";
-import { LocalProvider } from "./local";
 import { OpenAIProvider } from "./openai";
 import type { GenerationProvider } from "./types";
 
@@ -17,5 +16,5 @@ export function getProvider(config: LlmConfig): GenerationProvider {
     }
     return new OpenAIProvider(config);
   }
-  return new LocalProvider();
+  throw new Error("请先在「账号设置 → 模型设置」配置自定义 AI 接口，或使用官方模型");
 }

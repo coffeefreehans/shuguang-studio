@@ -187,18 +187,14 @@ export class OpenAIProvider implements GenerationProvider {
 ${DEAI_INSTRUCTION}`;
     }
     const user = this.toolUserPayload(call);
-    let raw: unknown = null;
-    try {
-      const content = await this.chat([
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ]);
-      raw = extractJson(content);
-    } catch {
-      // 模型调用失败时静默降级到本地引擎，保证工具可用
-      raw = null;
+    const content = await this.chat([
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ]);
+    const raw = extractJson(content);
+    if (!raw || typeof raw !== "object") {
+      throw new Error("AI 模型未返回有效的 JSON 数据，请重试");
     }
-    // 归一化兜底：LLM 缺字段时回退本地引擎结果
     return normalizeToolResult(call, raw) as ToolResultMap[C["tool"]];
   }
 
