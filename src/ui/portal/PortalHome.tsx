@@ -26,7 +26,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { PLAN_LABELS, type Plan } from "../../domain/types";
-import { stripePriceCents } from "../../domain/billing";
+
 import { BrandLogo } from "../BrandLogo";
 import type { Page } from "../ui";
 
@@ -734,7 +734,7 @@ export function PortalHome({
               <div className="bm-price-amount">
                 <span className="curr">¥</span>
                 <span className="num">39</span>
-                <span className="per">/ 月（年付折合 ¥24.9/月 或 ${(stripePriceCents("monthly") / 100).toFixed(2)}）</span>
+                <span className="per">/ 月（年付折合 ¥24.9/月）</span>
               </div>
               <p className="bm-price-note">全功能解锁 · 创作者爆款生产力套件</p>
               <ul className="bm-price-features">
