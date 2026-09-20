@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Check, RefreshCw, Sparkles, X } from "lucide-react";
 import type { Plan } from "../domain/types";
 import { PLAN_LABELS } from "../domain/types";
-import { hasCapability, type Capability } from "../domain/entitlements";
 import {
   PRO_PERIODS,
   monthlyEquivalentCents,
@@ -17,12 +16,33 @@ import { BILLING_ENABLED } from "../config";
 
 const COMPARISON_PLANS: Plan[] = ["free", "pro"];
 
-const ROWS: Array<{ cap: Capability | "credits"; label: string }> = [
-  { cap: "credits", label: "每月算力积分" },
-  { cap: "account.multiple", label: "多账号人设档案" },
-  { cap: "content.batch", label: "批量爆款生成" },
-  { cap: "publish.queue", label: "发布队列与自动化排期" },
-  { cap: "review.advanced", label: "高级爆款复盘建议" },
+interface FeatureRow {
+  label: string;
+  free: string | boolean;
+  pro: string | boolean;
+}
+
+const ROWS: FeatureRow[] = [
+  {
+    label: "每月算力积分",
+    free: "50 积分 (试用)",
+    pro: "1,000 积分 / 月",
+  },
+  {
+    label: "一键批量生成 (7篇)",
+    free: false,
+    pro: true,
+  },
+  {
+    label: "AI 智能复盘与改写建议",
+    free: false,
+    pro: true,
+  },
+  {
+    label: "11 大爆款运营工坊",
+    free: "共享通道",
+    pro: "专享高并发通道",
+  },
 ];
 
 function yuan(cents: number): string {
@@ -77,7 +97,7 @@ export function UpgradeModal({
         </div>
 
         <p className="muted" style={{ fontSize: 13, margin: "6px 0 14px", lineHeight: 1.5 }}>
-          解锁小红书全链路 11 大工坊高级 AI 创作能力，专享高并发算力通道与自动化排期。
+          解锁小红书全链路 11 大工坊高级 AI 创作能力，专享高并发算力通道。
           {canSubscribe
             ? " 当前已登录，选择订阅周期后即可在线快捷开通。"
             : " 请先登录账号以绑定您的云端订阅与算力权益。"}
@@ -113,14 +133,14 @@ export function UpgradeModal({
           ))}
         </div>
 
-        {/* 权益对比表格 */}
+        {/* 真实权益对比表格 */}
         <div className="table-wrap mt12">
           <table className="table">
             <thead>
               <tr>
-                <th style={{ width: "36%" }}>权益与功能</th>
+                <th style={{ width: "40%" }}>权益与功能</th>
                 {COMPARISON_PLANS.map((p) => (
-                  <th key={p} style={{ width: "32%", textAlign: p === "pro" ? "center" : "left" }}>
+                  <th key={p} style={{ width: "30%", textAlign: "center" }}>
                     <div style={{ fontWeight: 700, color: p === "pro" ? "var(--primary)" : "inherit" }}>
                       {PLAN_LABELS[p]}
                     </div>
@@ -133,21 +153,30 @@ export function UpgradeModal({
             </thead>
             <tbody>
               {ROWS.map((row) => (
-                <tr key={row.cap}>
-                  <td>{row.label}</td>
-                  {COMPARISON_PLANS.map((p) => (
-                    <td key={p} style={{ textAlign: p === "pro" ? "center" : "left" }}>
-                      {row.cap === "credits" ? (
-                        <span style={{ fontWeight: 700, color: p === "pro" ? "var(--primary)" : "inherit" }}>
-                          {p === "free" ? "50 积分 (试用)" : "1,000 积分 / 月"}
-                        </span>
-                      ) : hasCapability(p, row.cap) ? (
-                        <Check size={16} style={{ color: "#16a34a", margin: p === "pro" ? "0 auto" : 0 }} aria-label="支持" />
+                <tr key={row.label}>
+                  <td style={{ fontWeight: 500 }}>{row.label}</td>
+                  <td style={{ textAlign: "center" }}>
+                    {typeof row.free === "boolean" ? (
+                      row.free ? (
+                        <Check size={16} style={{ color: "#16a34a", margin: "0 auto" }} aria-label="支持" />
                       ) : (
                         <span className="muted" aria-label="不支持">—</span>
-                      )}
-                    </td>
-                  ))}
+                      )
+                    ) : (
+                      <span style={{ fontSize: 13, color: "var(--muted)" }}>{row.free}</span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: "center" }}>
+                    {typeof row.pro === "boolean" ? (
+                      row.pro ? (
+                        <Check size={16} style={{ color: "#16a34a", margin: "0 auto" }} aria-label="支持" />
+                      ) : (
+                        <span className="muted" aria-label="不支持">—</span>
+                      )
+                    ) : (
+                      <span style={{ fontSize: 13, fontWeight: 700, color: "var(--primary)" }}>{row.pro}</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -191,7 +220,6 @@ export function UpgradeModal({
                   </>
                 )}
               </button>
-
             </>
           ) : (
             <button className="btn btn-primary btn-block" style={{ height: 44, fontSize: 15 }} disabled>
