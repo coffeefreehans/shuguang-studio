@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Check, RefreshCw, Sparkles, X } from "lucide-react";
 import type { Plan } from "../domain/types";
 import { PLAN_LABELS } from "../domain/types";
 import { hasCapability, type Capability } from "../domain/entitlements";
@@ -31,7 +31,7 @@ function yuan(cents: number): string {
 }
 
 export function UpgradeModal({
-  current,
+  current: _current,
   onClose,
 }: {
   current: Plan;
@@ -192,37 +192,12 @@ export function UpgradeModal({
                 )}
               </button>
 
-              <div style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                marginTop: 10,
-                fontSize: 12,
-                color: "var(--muted)",
-              }}>
-                <ShieldCheck size={14} style={{ color: "#16a34a" }} />
-                <span>银行级 256 位安全加密 · 支持主流银行卡/信用卡安全结算 · 支付成功权益即时开通</span>
-              </div>
             </>
           ) : (
             <button className="btn btn-primary btn-block" style={{ height: 44, fontSize: 15 }} disabled>
               {BILLING_ENABLED ? "前往开通" : "云端订阅：请先登录账号"}
             </button>
           )}
-
-          <div style={{
-            marginTop: 14,
-            padding: "10px 14px",
-            background: "var(--surface-muted, rgba(0,0,0,0.025))",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            fontSize: 12,
-            color: "var(--muted)",
-            lineHeight: 1.6,
-          }}>
-            当前套餐：<strong style={{ color: "var(--text)" }}>{PLAN_LABELS[current]}</strong>。同套餐续费从到期日自动顺延，剩余天数不浪费。支持电脑网页端与安卓手机端订阅权益实时同步。
-          </div>
         </div>
       </div>
     </div>
