@@ -68,11 +68,14 @@ export function AnalyticsPanel({ env, official, model }: {
             </span>
           )}
         </div>
-        <div className="mt12">
+        <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading || !note}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "诊断中…" : started ? "重新诊断" : "生成诊断"}
+            {loading ? "诊断中…" : started ? "重新诊断 (免费 · 0 积分)" : "生成诊断 (免费 · 0 积分)"}
           </button>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            免费规则引擎 · 0 积分消耗
+          </span>
         </div>
         <RunError error={error} />
       </div>

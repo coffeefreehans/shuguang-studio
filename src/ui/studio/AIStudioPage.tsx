@@ -12,9 +12,11 @@ import {
   Search,
   ShieldCheck,
   User,
+  Zap,
 } from "lucide-react";
 import { getActiveProfile, useStore } from "../../store/store";
 import { getQuota, quotaRemaining } from "../../domain/entitlements";
+import { getFeatureCredit } from "../../domain/credits";
 import {
   TOOLS,
   TOOL_STAGE_ORDER,
@@ -23,6 +25,7 @@ import {
 } from "../../domain/xhs/registry";
 import { FadeUp } from "../motion";
 import { StepHint } from "../StepHint";
+import { CreditsRuleModal } from "../CreditsRuleModal";
 import { BuddyPanel } from "./BuddyPanel";
 import { PositioningPanel } from "./PositioningPanel";
 import { HotspotPanel } from "./HotspotPanel";
@@ -67,6 +70,7 @@ export function AIStudioPage({
   const profile = getActiveProfile(state);
   const [activeTool, setActiveTool] = useState<ToolId | null>(preset?.tool ?? null);
   const [toolPreset, setToolPreset] = useState<Record<string, unknown> | undefined>(preset?.input);
+  const [showCreditsModal, setShowCreditsModal] = useState(false);
 
   // 模型来源由「账号设置 → 模型设置」全局决定：official = 套餐官方模型；openai = 自定义
   const official = state.llmConfig.provider !== "openai";
@@ -96,8 +100,27 @@ export function AIStudioPage({
               : `账号「${profile.accountName}」· 赛道「${profile.contentTrack}」—— AI 智作引擎赋能，11 大专用模型工坊覆盖从定位到复盘完整闭环。`}
           </p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          {official && <span className="badge badge-blue">官方大模型 · 剩余 {remaining}/{quota} 积分</span>}
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+          {official && (
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => setShowCreditsModal(true)}
+              title="点击查看积分明细与消耗说明"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderColor: "rgba(245, 158, 11, 0.4)",
+                background: "rgba(245, 158, 11, 0.08)",
+                color: "#d97706",
+                fontWeight: 600,
+              }}
+            >
+              <Zap size={14} />
+              <span>算力积分：{remaining} / {quota}</span>
+              <span style={{ fontSize: 11, opacity: 0.8 }}>(消耗规则)</span>
+            </button>
+          )}
           {!official && <span className="badge badge-green">自定义模型 · 免扣积分直连</span>}
         </div>
       </div>
@@ -129,6 +152,14 @@ export function AIStudioPage({
               <div className="grid grid-3 mt8 tool-grid">
                 {stageTools.map((t) => {
                   const Icon = TOOL_ICONS[t.id];
+                  const creditRule = getFeatureCredit(t.id);
+                  const isFree = creditRule?.isFree ?? t.engine === "free";
+                  const costBadge = isFree
+                    ? "免费 · 0 积分"
+                    : !official
+                      ? "自建Key免扣"
+                      : `${creditRule?.credits ?? 10} 积分`;
+
                   return (
                     <button key={t.id} className="tool-card" onClick={() => openTool(t.id)}>
                       <div className="row-between" style={{ width: "100%", alignItems: "center" }}>
@@ -145,16 +176,10 @@ export function AIStudioPage({
                             <span className="badge badge-blue">官方推荐</span>
                           )}
                         <span
-                          className={`badge ${t.engine === "ai" ? "badge-blue" : t.engine === "free+ai" ? "badge-green" : ""}`}
-                          title={
-                            t.engine === "free"
-                              ? "免费：规则与模板直接执行，无需消耗 AI 额度"
-                              : t.engine === "free+ai"
-                                ? "免费 + AI：提供基础免费模板生成，开通 AI 模型效果更佳"
-                                : "AI：需要调用 AI 模型智能生成"
-                          }
+                          className={`badge ${isFree ? "badge-green" : "badge-blue"}`}
+                          title={`预计单次消耗：${costBadge}。点击进入工坊即可体验。`}
                         >
-                          {t.engine === "free" ? "免费" : t.engine === "free+ai" ? "免费 + AI" : "AI"}
+                          {costBadge}
                         </span>
                       </div>
                     </div>
@@ -169,24 +194,27 @@ export function AIStudioPage({
         </>
       ) : (
         <>
-          <div className="row wrap mt16" style={{ alignItems: "center", gap: 8 }}>
+          <div className="row-between mt16" style={{ alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <button className="btn btn-sm" onClick={() => setActiveTool(null)}>
               <ArrowLeft size={14} aria-hidden />
               返回工坊矩阵
             </button>
-            {TOOLS.filter((t) => t.id !== activeTool).map((t) => {
-              const Icon = TOOL_ICONS[t.id];
-              return (
-                <button
-                  key={t.id}
-                  className={`btn btn-sm ${t.id === activeTool ? "btn-primary" : ""}`}
-                  onClick={() => openTool(t.id)}
-                >
-                  {Icon && <Icon size={13} style={{ marginRight: 5, verticalAlign: -1 }} />}
-                  {t.name}
-                </button>
-              );
-            })}
+            <div className="row" style={{ alignItems: "center", gap: 8 }}>
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                {official ? (
+                  <>当前可用算力：<strong style={{ color: "var(--accent)" }}>{remaining}</strong> / {quota} 积分</>
+                ) : (
+                  <span style={{ color: "var(--success)" }}>已配置自建 Key · 免扣平台积分</span>
+                )}
+              </span>
+              <button
+                className="btn btn-xs btn-ghost"
+                onClick={() => setShowCreditsModal(true)}
+                style={{ fontSize: 12, padding: "2px 8px" }}
+              >
+                消耗规则说明
+              </button>
+            </div>
           </div>
 
           <FadeUp className="mt12">
@@ -207,6 +235,12 @@ export function AIStudioPage({
         </>
       )}
 
+      {showCreditsModal && (
+        <CreditsRuleModal
+          onClose={() => setShowCreditsModal(false)}
+          onUpgrade={onUpgrade}
+        />
+      )}
     </div>
   );
 }

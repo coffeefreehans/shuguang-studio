@@ -173,11 +173,14 @@ export function LayoutPanel({ env, official, model }: {
             </div>
           </div>
         </div>
-        <div className="mt12">
+        <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "拆页中…" : "生成排版方案"}
+            {loading ? "拆页中…" : `生成排版方案 (${official ? "10 积分" : "免扣积分"})`}
           </button>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            {official ? "单次扣除 10 积分" : "自建 Key 直连"}
+          </span>
         </div>
         <RunError error={error} />
       </div>

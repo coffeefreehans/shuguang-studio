@@ -713,11 +713,11 @@ export function PortalHome({
               <div className="bm-price-amount">
                 <span className="curr">¥</span>
                 <span className="num">0</span>
-                <span className="per">/ 注册即送 50 积分</span>
+                <span className="per">/ 注册即送 100 积分</span>
               </div>
               <p className="bm-price-note">适合个人创作者日常零散探索</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 注册送 50 积分（可写 3~4 篇全链路笔记）</li>
+                <li><Check size={14} /> 注册送 100 积分（可写 5 篇全套爆款笔记）</li>
                 <li><Check size={14} /> 常用选题与标题生成</li>
                 <li><Check size={14} /> 基础违规词检测与合规排查</li>
                 <li><Check size={14} /> 本地安全数据存储</li>

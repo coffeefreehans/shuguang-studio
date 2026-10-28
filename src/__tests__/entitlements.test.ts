@@ -25,13 +25,13 @@ describe("entitlements", () => {
   });
 
   it("quotas are monotonic by tier", () => {
-    expect(getQuota("free", "content.generate")).toBe(50);
+    expect(getQuota("free", "content.generate")).toBe(100);
     expect(getQuota("pro", "content.generate")).toBe(1000);
-    expect(getQuota("team", "content.generate")).toBe(3000);
+    expect(getQuota("team", "content.generate")).toBe(6000);
   });
 
   it("quotaRemaining clamps at zero", () => {
-    expect(quotaRemaining("free", "content.generate", 99)).toBe(0);
+    expect(quotaRemaining("free", "content.generate", 150)).toBe(0);
     expect(quotaRemaining("pro", "content.generate", 300)).toBe(700);
   });
 

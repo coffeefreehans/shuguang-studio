@@ -303,11 +303,11 @@ function handleSave() {
           </div>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "写作中…" : "生成笔记"}
+            {loading ? "写作中…" : `生成笔记 (${official ? "20 积分" : "免扣积分"})`}
           </button>
           <button className="btn" onClick={handleBatch} disabled={batchLoading || loading}>
             <PenLine size={16} aria-hidden />
-            {batchLoading ? "批量生成中…" : "批量生成一周内容"}
+            {batchLoading ? "批量生成中…" : `批量生成一周内容 (${official ? "120 积分" : "免扣积分"})`}
           </button>
         </div>
         <RunError error={error} />

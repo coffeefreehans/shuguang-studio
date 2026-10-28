@@ -259,7 +259,7 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
             </div>
             {state.plan === "free" && (
               <div className="mt8" style={{ fontSize: 12, color: "var(--primary)" }}>
-                💡 免费试用包含 50 算力积分，升级 Pro 套餐后每月享有 1,000 积分与独占高并发加速通道。
+                💡 免费试用包含 100 算力积分，升级 Pro 套餐后每月享有 1,000 积分与独占高并发加速通道。
               </div>
             )}
           </button>

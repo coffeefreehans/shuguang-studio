@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -19,6 +20,7 @@ import { getQuota, quotaRemaining } from "../domain/entitlements";
 import { STATUS_LABELS } from "../domain/types";
 import type { Page } from "./ui";
 import { EmptyState, formatTime, StatCard } from "./ui";
+import { CreditsRuleModal } from "./CreditsRuleModal";
 
 export function Dashboard({
   onNavigate,
@@ -33,6 +35,7 @@ export function Dashboard({
   const { state } = useStore();
   const { notes, plan, generateCount, packages } = state;
   const profile = getActiveProfile(state);
+  const [showCreditsModal, setShowCreditsModal] = useState(false);
 
   const count = (s: string) => notes.filter((n) => n.status === s).length;
   const draft = count("draft");
@@ -276,7 +279,14 @@ export function Dashboard({
           <div className="card card-pad quota-widget-card">
             <div className="row-between">
               <h2 className="card-title mb0">AI 智作算力积分</h2>
-              <span className="badge badge-blue">剩余 {remaining} 积分</span>
+              <button
+                className="badge badge-blue"
+                onClick={() => setShowCreditsModal(true)}
+                style={{ cursor: "pointer", border: "none" }}
+                title="点击查看各功能消耗规则"
+              >
+                剩余 {remaining} 积分 · 规则 ↗
+              </button>
             </div>
             <div className="quota-metric-row mt14">
               <div className="quota-big-num">
@@ -296,7 +306,13 @@ export function Dashboard({
 
             <div className="quota-meta-foot mt10">
               <span>每月重置周期</span>
-              <span>自定义模型免扣积分</span>
+              <button
+                className="btn btn-link"
+                onClick={() => setShowCreditsModal(true)}
+                style={{ padding: 0, fontSize: 12, textDecoration: "underline" }}
+              >
+                查看各功能消耗明细
+              </button>
             </div>
           </div>
 
@@ -362,6 +378,14 @@ export function Dashboard({
           </div>
         </div>
       </div>
+
+      {showCreditsModal && (
+        <CreditsRuleModal
+          onClose={() => setShowCreditsModal(false)}
+          onUpgrade={onUpgrade}
+          onOpenSettings={() => onNavigate("settings")}
+        />
+      )}
     </div>
   );
 }

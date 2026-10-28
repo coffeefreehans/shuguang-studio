@@ -53,6 +53,7 @@ import {
 import { sendVerificationEmail } from "./mailer.js";
 import { getPoolModels, PoolProvider } from "./provider";
 import { LocalProvider } from "../src/providers/local";
+import { FEATURE_CREDITS, getFeatureCreditAmount } from "../src/domain/credits";
 
 // 服务端未配置模型时的回退通道：确定性本地引擎（免 Key、零成本、不扣额度）
 const LOCAL_PROVIDER = new LocalProvider();
@@ -767,8 +768,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
+      const requiredCredits = FEATURE_CREDITS.topics; // 10 积分
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+        return sendError(res, 402, `积分不足（生成选题需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const body = await readJson(req);
       try {
@@ -777,9 +779,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         const goal = body.goal as never;
         const count = Number(body.count ?? 6);
         const topics = await provider.generateTopics(profile, goal, count);
-        const credits = provider.lastCredits || 1.0;
-        incrementGenerateCount(user.id, credits);
-        send(res, 200, { topics, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
+        incrementGenerateCount(user.id, requiredCredits);
+        send(res, 200, { topics, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
       } catch (err) {
         sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
       }
@@ -792,8 +793,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
+      const requiredCredits = FEATURE_CREDITS.writer; // 20 积分
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+        return sendError(res, 402, `积分不足（生成笔记成稿需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const body = await readJson(req);
       try {
@@ -813,9 +815,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           topicTitle,
           caseTemplate,
         );
-        const credits = provider.lastCredits || 2.5;
-        incrementGenerateCount(user.id, credits);
-        send(res, 200, { note, creditsDeducted: credits, usage: userPayload(findUserById(user.id)!) });
+        incrementGenerateCount(user.id, requiredCredits);
+        send(res, 200, { note, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
       } catch (err) {
         sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
       }
@@ -829,8 +830,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      if (quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
+      const requiredCredits = FEATURE_CREDITS.writer; // 20 积分
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+        return sendError(res, 402, `积分不足（生成笔记成稿需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const body = await readJson(req);
       const provider = new PoolProvider(plan, body.model);
@@ -858,8 +860,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           topicTitle,
           caseTemplate,
         );
-        const credits = provider.lastCredits || 2.5;
-        incrementGenerateCount(user.id, credits);
+        incrementGenerateCount(user.id, requiredCredits);
 
         const fullText = note.bodyText;
         const chunkSize = 15;
@@ -905,21 +906,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         rawCase && typeof rawCase === "object"
           ? (rawCase as CaseTemplate)
           : undefined;
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < count * 2) {
-        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
+      const requiredCredits = FEATURE_CREDITS.writer_batch; // 120 积分
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+        return sendError(res, 402, `积分不足（批量生成一周需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const topics = await provider.generateTopics(profile, goal, count);
-      let totalBatchCredits = provider.lastCredits || 1.0;
       const notes = [];
       for (const t of topics) {
         notes.push(
           await provider.generateNote(profile, goal, t, caseTemplate),
         );
-        totalBatchCredits += (provider.lastCredits || 2.5);
       }
-      const roundedCredits = Math.round(totalBatchCredits * 10) / 10;
-      incrementGenerateCount(user.id, roundedCredits);
-      send(res, 200, { notes, creditsDeducted: roundedCredits, usage: userPayload(findUserById(user.id)!) });
+      incrementGenerateCount(user.id, requiredCredits);
+      send(res, 200, { notes, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 
@@ -1047,8 +1046,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const body = await readJson(req);
       const engine = getToolMeta(toolId).engine;
       const isAiTool = engine === "ai" || engine === "free+ai";
-      if (isAiTool && quotaRemaining(plan, "content.generate", user.generate_count) <= 0) {
-        return sendError(res, 402, "积分不足，请升级套餐或补充积分");
+      const requiredCredits = isAiTool ? getFeatureCreditAmount(toolId) : 0;
+      if (isAiTool && quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+        return sendError(res, 402, `积分不足（本次调用需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       let call: ToolCall;
       try {
@@ -1060,9 +1060,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         try {
           const provider = new PoolProvider(plan, body.model);
           const result = await provider.runTool(call);
-          const toolCredits = provider.lastCredits || 1.5;
-          incrementGenerateCount(user.id, toolCredits);
-          send(res, 200, { result, creditsDeducted: toolCredits, usage: userPayload(findUserById(user.id)!) });
+          incrementGenerateCount(user.id, requiredCredits);
+          send(res, 200, { result, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
         } catch (err) {
           sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
         }
@@ -1101,6 +1100,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         });
         send(res, 200, { caseTemplate: extracted });
         return;
+      }
+
+      const requiredCredits = FEATURE_CREDITS.case_extract; // 10 积分
+      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+        return sendError(res, 402, `积分不足（案例结构拆解需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
 
       try {
@@ -1161,6 +1165,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           sourceHeat: heatScore,
         };
 
+        incrementGenerateCount(user.id, requiredCredits);
         send(res, 200, { caseTemplate: generatedCase });
         return;
       } catch (extractErr) {

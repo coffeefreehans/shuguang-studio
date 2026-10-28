@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { calculateCreditsFromUsage } from "../providers/openai";
 import { getQuota, quotaRemaining } from "../domain/entitlements";
+import { getFeatureCreditAmount } from "../domain/credits";
 
 describe("credits calculation and billing", () => {
+  it("enforces value-based integer pricing for features", () => {
+    expect(getFeatureCreditAmount("writer")).toBe(20);
+    expect(getFeatureCreditAmount("titles")).toBe(5);
+    expect(getFeatureCreditAmount("hotspot")).toBe(10);
+    expect(getFeatureCreditAmount("keywords")).toBe(10);
+    expect(getFeatureCreditAmount("positioning")).toBe(50);
+    expect(getFeatureCreditAmount("writer_batch")).toBe(120);
+    expect(getFeatureCreditAmount("buddy")).toBe(0);
+    expect(getFeatureCreditAmount("audit")).toBe(0);
+    expect(getFeatureCreditAmount("analytics")).toBe(0);
+  });
   it("calculates credits based on DeepSeek official pricing and 4x profit margin", () => {
     // 假设 1,000,000 miss tokens -> 2.00 元 * 400 = 800 积分
     const resMiss = calculateCreditsFromUsage({

@@ -67,11 +67,14 @@ export function KeywordsPanel({ env, official, model }: {
             <input id="kw-product" className="input" value={product} onChange={(e) => setProduct(e.target.value)} placeholder="如：XX防晒霜" />
           </div>
         </div>
-        <div className="mt12">
+        <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading || !topic.trim()}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "布局中…" : "生成关键词布局"}
+            {loading ? "布局中…" : `生成关键词布局 (${official ? "10 积分" : "免扣积分"})`}
           </button>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            {official ? "单次扣除 10 积分" : "自建 Key 直连"}
+          </span>
         </div>
         <RunError error={error} />
       </div>

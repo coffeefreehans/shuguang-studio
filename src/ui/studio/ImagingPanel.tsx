@@ -60,11 +60,14 @@ export function ImagingPanel({ env, official, model }: {
             <input id="im-style" className="input" value={styleHint} onChange={(e) => setStyleHint(e.target.value)} placeholder={`默认按「${profile.contentTrack}」赛道推荐`} />
           </div>
         </div>
-        <div className="mt12">
+        <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "生成中…" : "生成配图方案"}
+            {loading ? "生成中…" : `生成配图方案 (${official ? "15 积分" : "免扣积分"})`}
           </button>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            {official ? "单次扣除 15 积分" : "自建 Key 直连"}
+          </span>
         </div>
         <RunError error={error} />
       </div>

@@ -15,6 +15,8 @@ import { LibraryPage } from "./ui/LibraryPage";
 import { PublishPage } from "./ui/PublishPage";
 import { ReviewPage } from "./ui/ReviewPage";
 import { SettingsPage } from "./ui/SettingsPage";
+import { InspirationPage } from "./ui/inspiration/InspirationPage";
+import { CreationWikiPage } from "./ui/wiki/CreationWikiPage";
 
 export function App() {
   const { state, dispatch } = useStore();
@@ -28,6 +30,7 @@ export function App() {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginNotice, setLoginNotice] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
+  const [reviewSubTab, setReviewSubTab] = useState<string>("overview");
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [toast, setToast] = useState("");
   const [generatePreset, setGeneratePreset] = useState<StudioPreset | null>(null);
@@ -195,6 +198,11 @@ export function App() {
       <Layout
         page={page}
         onNavigate={setPage}
+        subTab={page === "review" ? reviewSubTab : undefined}
+        onNavigateSubTab={(p, sub) => {
+          setPage(p);
+          if (p === "review") setReviewSubTab(sub);
+        }}
         plan={state.plan}
         onUpgrade={() => setShowUpgrade(true)}
         onReturnPortal={() => setViewMode("portal")}
@@ -243,6 +251,21 @@ export function App() {
             }}
           />
         )}
+        {page === "inspiration" && (
+          <InspirationPage
+            notify={notify}
+            onSelectInspirationForGenerate={(topic, title) => {
+              setGeneratePreset({
+                tool: "writer",
+                input: {
+                  topic: title,
+                  goal: topic.goal,
+                },
+              });
+              setPage("generate");
+            }}
+          />
+        )}
         {page === "team" && (
           <TeamPage
             onUpgrade={() => setShowUpgrade(true)}
@@ -267,11 +290,19 @@ export function App() {
             onUpgrade={() => setShowUpgrade(true)}
             notify={notify}
             onNavigate={setPage}
+            subTab={reviewSubTab}
+            onSubTabChange={setReviewSubTab}
             presetNoteId={reviewNoteId ?? undefined}
             onGenerate={(p) => {
               setGeneratePreset({ tool: "writer", input: { goal: p.goal, caseId: p.caseId } });
               setPage("generate");
             }}
+          />
+        )}
+        {page === "wiki" && (
+          <CreationWikiPage
+            notify={notify}
+            onNavigateToStudio={() => setPage("generate")}
           />
         )}
         {page === "settings" && <SettingsPage notify={notify} />}

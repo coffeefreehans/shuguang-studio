@@ -25,7 +25,7 @@ interface FeatureRow {
 const ROWS: FeatureRow[] = [
   {
     label: "每月算力积分",
-    free: "50 积分 (试用)",
+    free: "100 积分 (试用)",
     pro: "1,000 积分 / 月",
   },
   {

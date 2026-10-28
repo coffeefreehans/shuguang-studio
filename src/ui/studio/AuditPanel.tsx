@@ -36,11 +36,14 @@ export function AuditPanel({ env, official, model }: {
         <p className="muted" style={{ fontSize: 13 }}>
           六个维度（定位 / 储备 / 节奏 / 执行 / 数据 / 合规）加权打分，定位增长卡点并给出速赢动作。
         </p>
-        <div className="mt12">
+        <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Play size={16} aria-hidden />
-            {loading ? "体检中…" : started ? "重新体检" : "开始体检"}
+            {loading ? "体检中…" : started ? "重新体检 (免费 · 0 积分)" : "开始体检 (免费 · 0 积分)"}
           </button>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            六维算法规则引擎 · 0 积分消耗
+          </span>
         </div>
         <RunError error={error} />
       </div>

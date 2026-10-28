@@ -5,25 +5,47 @@ import {
   BarChart3,
   BookOpen,
   Check,
+  ChevronDown,
+  FileText,
   LayoutDashboard,
   Library,
+  Lightbulb,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Send,
   Settings,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   X,
+  Zap,
 } from "lucide-react";
 import type { Plan } from "../domain/types";
 import { PLAN_LABELS } from "../domain/types";
+import { getQuota, quotaRemaining } from "../domain/entitlements";
 import { getActiveProfile, useStore } from "../store/store";
 import { BrandLogo } from "./BrandLogo";
+import { CreditsRuleModal } from "./CreditsRuleModal";
 import type { Page } from "./ui";
 import { PAGE_TITLES } from "./ui";
 
+interface SubNavItem {
+  id: string;
+  label: string;
+}
+
+interface NavItemDef {
+  page: Page;
+  label: string;
+  icon: typeof LayoutDashboard;
+  badge?: string;
+  subItems?: SubNavItem[];
+}
+
 interface NavGroup {
   label: string;
-  items: Array<{ page: Page; label: string; icon: typeof LayoutDashboard }>;
+  items: NavItemDef[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
@@ -39,14 +61,30 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { page: "library", label: "内容资产库", icon: Library },
       { page: "publish", label: "发布排期中心", icon: Send },
-      { page: "review", label: "数据复盘", icon: BarChart3 },
+      {
+        page: "review",
+        label: "数据看板",
+        icon: BarChart3,
+        subItems: [
+          { id: "overview", label: "账号概览" },
+          { id: "content", label: "内容分析" },
+          { id: "audience", label: "粉丝数据" },
+        ],
+      },
     ],
   },
   {
     label: "爆款情报",
     items: [
+      { page: "inspiration", label: "笔记灵感", icon: Lightbulb, badge: "推流" },
       { page: "ranking", label: "全网热榜监控", icon: TrendingUp },
       { page: "cases", label: "对标案例库", icon: BookOpen },
+    ],
+  },
+  {
+    label: "服务与安全",
+    items: [
+      { page: "wiki", label: "创作百科", icon: ShieldCheck, badge: "合规" },
     ],
   },
 ];
@@ -54,6 +92,8 @@ const NAV_GROUPS: NavGroup[] = [
 interface LayoutProps {
   page: Page;
   onNavigate: (p: Page) => void;
+  subTab?: string;
+  onNavigateSubTab?: (p: Page, subTab: string) => void;
   plan: Plan;
   onUpgrade: () => void;
   onReturnPortal?: () => void;
@@ -63,6 +103,8 @@ interface LayoutProps {
 export function Layout({
   page,
   onNavigate,
+  subTab,
+  onNavigateSubTab,
   plan,
   onUpgrade,
   onReturnPortal,
@@ -71,10 +113,35 @@ export function Layout({
   const { state } = useStore();
   const profile = getActiveProfile(state);
   const [showThemeModal, setShowThemeModal] = useState(false);
+  const [showCreditsModal, setShowCreditsModal] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("xhs_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+
+  const toggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("xhs_sidebar_collapsed", String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const isCustomKey = state.llmConfig.provider === "openai";
+  const used = state.generateCount;
+  const quota = getQuota(plan, "content.generate");
+  const remaining = quotaRemaining(plan, "content.generate", used);
+  const quotaPercent = Math.min(100, Math.round((used / Math.max(1, quota)) * 100));
 
   return (
-    <div className="app">
-      <aside className="sidebar" aria-label="主导航">
+    <div className={`app ${isCollapsed ? "sidebar-collapsed" : ""}`}>
+      <aside className={`sidebar ${isCollapsed ? "collapsed" : ""}`} aria-label="主导航">
         <div
           className="brand"
           onClick={onReturnPortal}
@@ -82,54 +149,162 @@ export function Layout({
           title={onReturnPortal ? "点击返回官网首页" : undefined}
         >
           <BrandLogo size={36} className="brand-logo-wrap" />
-          <div>
-            <div className="brand-name">薯光</div>
-            <div className="brand-sub">AI 运营控制台</div>
-          </div>
+          {!isCollapsed && (
+            <div>
+              <div className="brand-name">薯光</div>
+              <div className="brand-sub">AI 运营控制台</div>
+            </div>
+          )}
+        </div>
+
+        {/* 顶部醒目红色主操作按钮：[＋ 立即创作 ∨] */}
+        <div className="sidebar-action-wrap">
+          <button
+            className={`sidebar-create-btn ${isCollapsed ? "collapsed" : ""}`}
+            onClick={() => setCreateMenuOpen(!createMenuOpen)}
+            title="＋ 立即创作：快捷发起 AI 创作与排查"
+            aria-expanded={createMenuOpen}
+          >
+            <Sparkles size={16} aria-hidden />
+            {!isCollapsed && <span>＋ 立即创作</span>}
+            {!isCollapsed && <ChevronDown size={14} style={{ marginLeft: "auto", opacity: 0.8 }} />}
+          </button>
+
+          {createMenuOpen && (
+            <div className="sidebar-create-dropdown">
+              <div className="sidebar-dropdown-title">快捷创作通道</div>
+              <button
+                className="sidebar-dropdown-item"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  onNavigate("generate");
+                }}
+              >
+                <FileText size={15} style={{ color: "#ff2442", flexShrink: 0 }} />
+                <div>
+                  <div className="strong" style={{ fontSize: 13 }}>AI 爆款成文</div>
+                  <div className="muted" style={{ fontSize: 11 }}>一键生成万赞逻辑正文</div>
+                </div>
+              </button>
+              <button
+                className="sidebar-dropdown-item"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  onNavigate("inspiration");
+                }}
+              >
+                <Lightbulb size={15} style={{ color: "#f59e0b", flexShrink: 0 }} />
+                <div>
+                  <div className="strong" style={{ fontSize: 13 }}>笔记灵感选题</div>
+                  <div className="muted" style={{ fontSize: 11 }}>带官方推流扶持标签</div>
+                </div>
+              </button>
+              <button
+                className="sidebar-dropdown-item"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  onNavigate("wiki");
+                }}
+              >
+                <ShieldCheck size={15} style={{ color: "#10b981", flexShrink: 0 }} />
+                <div>
+                  <div className="strong" style={{ fontSize: 13 }}>敏感词合规自查</div>
+                  <div className="muted" style={{ fontSize: 11 }}>秒级排查违禁词与限流风险</div>
+                </div>
+              </button>
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 14, flex: 1, overflowY: "auto" }}>
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="nav-group">
-              <div className="nav-group-label">{group.label}</div>
+              {!isCollapsed && <div className="nav-group-label">{group.label}</div>}
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = page === item.page;
                 return (
-                  <button
-                    key={item.page}
-                    className={`nav-item ${isActive ? "active" : ""}`}
-                    onClick={() => onNavigate(item.page)}
-                    aria-current={isActive ? "page" : undefined}
-                    style={{ position: "relative" }}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="nav-active"
-                        transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                        style={{
-                          position: "absolute",
-                          inset: 0,
-                          borderRadius: "9999px",
-                          background: "#0b0f19",
-                          zIndex: 0,
-                        }}
-                      />
+                  <div key={item.page}>
+                    <button
+                      className={`nav-item ${isActive ? "active" : ""}`}
+                      onClick={() => onNavigate(item.page)}
+                      aria-current={isActive ? "page" : undefined}
+                      title={isCollapsed ? item.label : undefined}
+                      style={{ position: "relative" }}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="nav-active"
+                          transition={{ type: "spring", stiffness: 500, damping: 40 }}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            borderRadius: "9999px",
+                            background: "#0b0f19",
+                            zIndex: 0,
+                          }}
+                        />
+                      )}
+                      <Icon size={17} aria-hidden style={{ position: "relative", zIndex: 1, flexShrink: 0 }} />
+                      {!isCollapsed && (
+                        <span style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: 6, flex: 1 }}>
+                          {item.label}
+                          {item.badge && (
+                            <span
+                              style={{
+                                marginLeft: "auto",
+                                fontSize: 10,
+                                padding: "1px 5px",
+                                borderRadius: 4,
+                                background: item.badge === "推流" ? "#ff2442" : "#10b981",
+                                color: "#fff",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* 二级菜单展开 */}
+                    {item.subItems && !isCollapsed && isActive && (
+                      <div className="nav-sub-list">
+                        {item.subItems.map((sub) => {
+                          const isSubActive = subTab === sub.id || (!subTab && sub.id === "overview");
+                          return (
+                            <button
+                              key={sub.id}
+                              className={`nav-sub-item ${isSubActive ? "active" : ""}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onNavigateSubTab) {
+                                  onNavigateSubTab(item.page, sub.id);
+                                } else {
+                                  onNavigate(item.page);
+                                }
+                              }}
+                            >
+                              <span>{sub.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
-                    <Icon size={17} aria-hidden style={{ position: "relative", zIndex: 1 }} />
-                    <span style={{ position: "relative", zIndex: 1 }}>{item.label}</span>
-                  </button>
+                  </div>
                 );
               })}
             </div>
           ))}
 
           <div className="nav-group" style={{ marginTop: "auto" }}>
-            <div className="nav-group-label">系统设置</div>
+            {!isCollapsed && <div className="nav-group-label">系统设置</div>}
             <button
               className={`nav-item ${page === "settings" ? "active" : ""}`}
               onClick={() => onNavigate("settings")}
               aria-current={page === "settings" ? "page" : undefined}
+              title={isCollapsed ? "账号与算力设置" : undefined}
               style={{ position: "relative" }}
             >
               {page === "settings" && (
@@ -145,19 +320,53 @@ export function Layout({
                   }}
                 />
               )}
-              <Settings size={17} aria-hidden style={{ position: "relative", zIndex: 1 }} />
-              <span style={{ position: "relative", zIndex: 1 }}>账号与算力设置</span>
+              <Settings size={17} aria-hidden style={{ position: "relative", zIndex: 1, flexShrink: 0 }} />
+              {!isCollapsed && <span style={{ position: "relative", zIndex: 1 }}>账号与算力设置</span>}
             </button>
           </div>
         </div>
 
         <div className="sidebar-foot" style={{ marginTop: 10 }}>
-          <div className="plan-card">
-            <div className="plan-name">{PLAN_LABELS[plan]}</div>
-            <div className="plan-hint">AI 专属加速引擎</div>
-          </div>
-          <button className="btn btn-primary btn-block" onClick={onUpgrade}>
-            升级套餐
+          {!isCollapsed && (
+            <div
+              className="plan-card"
+              onClick={() => setShowCreditsModal(true)}
+              style={{ cursor: "pointer" }}
+              title="点击查看算力积分明细与消耗规则"
+            >
+              <div className="row-between" style={{ alignItems: "center" }}>
+                <div className="plan-name">{PLAN_LABELS[plan]}</div>
+                <span className="badge badge-amber" style={{ fontSize: 11, padding: "1px 6px" }}>
+                  {isCustomKey ? "自建 Key" : `余 ${remaining} 积分`}
+                </span>
+              </div>
+              <div className="plan-hint" style={{ marginTop: 4, fontSize: 11.5 }}>
+                {isCustomKey ? "免扣平台积分直连" : `已用 ${used} / 上限 ${quota} 积分`}
+              </div>
+              {!isCustomKey && (
+                <div className="quota-progress-track mt6" style={{ height: 4, background: "rgba(0,0,0,0.06)" }}>
+                  <div
+                    className="quota-progress-fill"
+                    style={{ width: `${quotaPercent}%`, background: "var(--accent)" }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+          {!isCollapsed && (
+            <button className="btn btn-primary btn-block" onClick={onUpgrade}>
+              升级套餐
+            </button>
+          )}
+
+          {/* 底部折叠切换按钮（小红书官方同款） */}
+          <button
+            className="sidebar-collapse-toggle"
+            onClick={toggleCollapse}
+            title={isCollapsed ? "展开侧边栏" : "收起侧边栏"}
+          >
+            {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            {!isCollapsed && <span>收起侧边栏</span>}
           </button>
         </div>
       </aside>
@@ -193,9 +402,26 @@ export function Layout({
             </div>
           </div>
           <div className="topbar-right">
+            {/* 算力积分芯片 */}
+            <button
+              className="topbar-credits-btn"
+              onClick={() => setShowCreditsModal(true)}
+              title="点击查看当前算力积分与各功能消耗明细"
+            >
+              <Zap size={14} style={{ color: "#d97706" }} />
+              <span>
+                {isCustomKey ? "自建Key免扣" : `剩余 ${remaining} 积分`}
+              </span>
+              {!isCustomKey && (
+                <span style={{ fontSize: 11, opacity: 0.75, fontWeight: 500 }}>
+                  ({quota})
+                </span>
+              )}
+            </button>
+
             <div className="topbar-status-chip" title="AI 创作运营引擎在线">
               <span className="badge-dot" style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
-              <span>AI 创作引擎在线</span>
+              <span>AI 引擎在线</span>
             </div>
 
             <button
@@ -267,6 +493,13 @@ export function Layout({
 
       {showThemeModal && (
         <ThemeSelectorModal onClose={() => setShowThemeModal(false)} />
+      )}
+      {showCreditsModal && (
+        <CreditsRuleModal
+          onClose={() => setShowCreditsModal(false)}
+          onUpgrade={onUpgrade}
+          onOpenSettings={() => onNavigate("settings")}
+        />
       )}
     </div>
   );

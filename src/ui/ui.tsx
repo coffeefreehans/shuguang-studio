@@ -10,9 +10,11 @@ export type Page =
   | "library"
   | "ranking"
   | "cases"
+  | "inspiration"
   | "team"
   | "publish"
   | "review"
+  | "wiki"
   | "settings";
 
 export interface PageMeta {
@@ -25,9 +27,11 @@ export const PAGE_TITLES: Record<Page, string> = {
   library: "内容资产库",
   ranking: "全网热榜监控",
   cases: "对标案例库",
+  inspiration: "笔记灵感",
   team: "团队协作",
   publish: "发布排期中心",
-  review: "数据复盘",
+  review: "数据看板",
+  wiki: "创作百科",
   settings: "账号与算力设置",
 };
 

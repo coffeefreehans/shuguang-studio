@@ -1,15 +1,14 @@
 import { useMemo, useState } from "react";
-import { BarChart3, Bookmark, Heart, Send, Sparkles, Trash2 } from "lucide-react";
+import { BarChart3, Sparkles, Trash2 } from "lucide-react";
 import { useStore } from "../store/store";
-import { hasCapability } from "../domain/entitlements";
-import { formatRate, interactionCount, summarize } from "../domain/metrics";
-import { generateAdvice } from "../domain/review";
+import { formatRate, interactionCount } from "../domain/metrics";
 import { uid } from "../domain/generator";
 import type { ContentGoal, Note, PerformanceRecord } from "../domain/types";
-import { EmptyState, formatTime, StatCard } from "./ui";
+import { EmptyState, formatTime, type Page } from "./ui";
 import { computeInsights } from "../domain/xhs/insights";
 import { InsightsSection } from "./InsightsSection";
 import { ReviewSyncBanner } from "./AutoSyncCard";
+import { CreatorDashboard, type CreatorDashboardSubTab } from "./analytics/CreatorDashboard";
 
 const EMPTY_FORM = {
   viewCount: "",
@@ -21,35 +20,30 @@ const EMPTY_FORM = {
 };
 
 export function ReviewPage({
-  onUpgrade,
+  onUpgrade: _onUpgrade,
   notify,
   onGenerate,
   presetNoteId,
   onNavigate,
+  subTab,
+  onSubTabChange,
 }: {
   onUpgrade: () => void;
   notify: (msg: string) => void;
   onGenerate: (preset: { goal?: ContentGoal; caseId?: string }) => void;
   /** 从发布中心「复盘」跳入时预选的笔记 id */
   presetNoteId?: string;
-  onNavigate: (page: "settings") => void;
+  onNavigate: (page: Page) => void;
+  subTab?: string;
+  onSubTabChange?: (tab: CreatorDashboardSubTab) => void;
 }) {
   const { state, dispatch } = useStore();
-  const { notes, records, plan } = state;
+  const { notes, records } = state;
 
   const published = notes.filter((n) => n.status === "published");
   const [targetId, setTargetId] = useState<string>(presetNoteId ?? "");
   const [manualOpen, setManualOpen] = useState(Boolean(presetNoteId));
   const [form, setForm] = useState(EMPTY_FORM);
-
-  const canAdvanced = hasCapability(plan, "review.advanced");
-
-  const summary = useMemo(() => summarize(records), [records]);
-
-  const advice = useMemo(
-    () => (canAdvanced ? generateAdvice(records, notes) : []),
-    [canAdvanced, records, notes],
-  );
 
   const leaderboard = useMemo(() => {
     const map = new Map<
@@ -110,51 +104,36 @@ export function ReviewPage({
   return (
     <div>
       <ReviewSyncBanner notify={notify} onNavigate={onNavigate} />
+      
       <div className="page-head">
         <div>
-          <h1 className="page-title">数据复盘</h1>
-          <p className="page-desc">手动回填发布数据，观察互动与转化指标。</p>
+          <h1 className="page-title">数据看板</h1>
+          <p className="page-desc">
+            账号全景概览与增长大盘 · 对标小红书官方创作服务平台，涵盖五维雷达诊断、30日趋势漏斗、流量来源与黄金时段。
+          </p>
         </div>
       </div>
 
-      <div className="grid grid-4">
-        <StatCard
-          label="总互动数"
-          value={summary.interactionCount}
-          sub="赞+藏+评+转综合互动"
-          icon={<Send size={18} />}
-          colorVariant="coral"
-        />
-        <StatCard
-          label="总曝光量"
-          value={summary.viewCount}
-          sub="已发布笔记累计阅读"
-          icon={<BarChart3 size={18} />}
-          colorVariant="indigo"
-        />
-        <StatCard
-          label="点赞率"
-          value={formatRate(summary.likeRate)}
-          sub="赞阅比表现"
-          icon={<Heart size={18} />}
-          colorVariant="amber"
-        />
-        <StatCard
-          label="收藏率"
-          value={formatRate(summary.favoriteRate)}
-          sub="高价值干货收藏比"
-          icon={<Bookmark size={18} />}
-          colorVariant="emerald"
-        />
-      </div>
+      {/* 官方级创作者数据仪表盘（账号概览 / 内容分析 / 粉丝数据） */}
+      <CreatorDashboard
+        onOpenTool={(_toolId) => onNavigate("generate")}
+        subTab={subTab as CreatorDashboardSubTab}
+        onSubTabChange={onSubTabChange}
+      />
 
-      {insights.hasData && <InsightsSection insights={insights} />}
+      {/* AI 算法洞察区 */}
+      {insights.hasData && (
+        <div className="mt20">
+          <InsightsSection insights={insights} />
+        </div>
+      )}
 
+      {/* 我的内容互动排行 */}
       {leaderboard.length > 0 && (
-        <div className="card card-pad mt16">
+        <div className="card card-pad mt20">
           <div className="row-between">
             <h2 className="card-title mb0">我的内容排行</h2>
-            <span className="badge badge-green">基于你回填的真实数据</span>
+            <span className="badge badge-green">基于真实同步与回填数据</span>
           </div>
           <div className="list mt12">
             {leaderboard.map((row, i) => (
@@ -202,7 +181,8 @@ export function ReviewPage({
         </div>
       )}
 
-      <div className="card card-pad mt16">
+      {/* 手动补录折叠面板 */}
+      <div className="card card-pad mt20">
         <button
           className="row-between"
           style={{ width: "100%", background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}
@@ -210,7 +190,7 @@ export function ReviewPage({
           aria-expanded={manualOpen}
         >
           <span className="strong" style={{ fontSize: 14 }}>
-            手动补录（自动同步没覆盖到的旧笔记）
+            手动补录（自动同步没覆盖到的历史笔记）
           </span>
           <span className="muted" style={{ fontSize: 12 }}>{manualOpen ? "收起 ▲" : "展开 ▼"}</span>
         </button>
@@ -218,86 +198,86 @@ export function ReviewPage({
           <p className="muted mt12" style={{ fontSize: 13 }}>还没有已发布内容。请先在发布中心标记发布。</p>
         ) : (
           <div className="mt12">
-              <div className="field">
-                <label htmlFor="note-select">选择内容</label>
-                <select
-                  id="note-select"
-                  className="select"
-                  value={targetId}
-                  onChange={(e) => setTargetId(e.target.value)}
-                >
-                  <option value="">请选择</option>
-                  {published.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.selectedTitle}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {targetNote && (
-                <div className="grid grid-2">
-                  <div className="field">
-                    <label htmlFor="view">曝光</label>
-                    <input
-                      id="view"
-                      className="input"
-                      inputMode="numeric"
-                      value={form.viewCount}
-                      onChange={(e) => setForm({ ...form, viewCount: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="like">点赞</label>
-                    <input
-                      id="like"
-                      className="input"
-                      inputMode="numeric"
-                      value={form.likeCount}
-                      onChange={(e) => setForm({ ...form, likeCount: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="fav">收藏</label>
-                    <input
-                      id="fav"
-                      className="input"
-                      inputMode="numeric"
-                      value={form.favoriteCount}
-                      onChange={(e) => setForm({ ...form, favoriteCount: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="cmt">评论</label>
-                    <input
-                      id="cmt"
-                      className="input"
-                      inputMode="numeric"
-                      value={form.commentCount}
-                      onChange={(e) => setForm({ ...form, commentCount: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="share">分享</label>
-                    <input
-                      id="share"
-                      className="input"
-                      inputMode="numeric"
-                      value={form.shareCount}
-                      onChange={(e) => setForm({ ...form, shareCount: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="growth">涨粉</label>
-                    <input
-                      id="growth"
-                      className="input"
-                      inputMode="numeric"
-                      value={form.followerGrowth}
-                      onChange={(e) => setForm({ ...form, followerGrowth: e.target.value })}
-                    />
-                  </div>
+            <div className="field">
+              <label htmlFor="note-select">选择内容</label>
+              <select
+                id="note-select"
+                className="select"
+                value={targetId}
+                onChange={(e) => setTargetId(e.target.value)}
+              >
+                <option value="">请选择</option>
+                {published.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.selectedTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {targetNote && (
+              <div className="grid grid-2">
+                <div className="field">
+                  <label htmlFor="view">曝光</label>
+                  <input
+                    id="view"
+                    className="input"
+                    inputMode="numeric"
+                    value={form.viewCount}
+                    onChange={(e) => setForm({ ...form, viewCount: e.target.value })}
+                  />
                 </div>
-              )}
+                <div className="field">
+                  <label htmlFor="like">点赞</label>
+                  <input
+                    id="like"
+                    className="input"
+                    inputMode="numeric"
+                    value={form.likeCount}
+                    onChange={(e) => setForm({ ...form, likeCount: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="fav">收藏</label>
+                  <input
+                    id="fav"
+                    className="input"
+                    inputMode="numeric"
+                    value={form.favoriteCount}
+                    onChange={(e) => setForm({ ...form, favoriteCount: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="cmt">评论</label>
+                  <input
+                    id="cmt"
+                    className="input"
+                    inputMode="numeric"
+                    value={form.commentCount}
+                    onChange={(e) => setForm({ ...form, commentCount: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="share">分享</label>
+                  <input
+                    id="share"
+                    className="input"
+                    inputMode="numeric"
+                    value={form.shareCount}
+                    onChange={(e) => setForm({ ...form, shareCount: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="growth">涨粉</label>
+                  <input
+                    id="growth"
+                    className="input"
+                    inputMode="numeric"
+                    value={form.followerGrowth}
+                    onChange={(e) => setForm({ ...form, followerGrowth: e.target.value })}
+                  />
+                </div>
+              </div>
+            )}
             <button className="btn btn-primary" onClick={submit} disabled={!targetId}>
               保存复盘
             </button>
@@ -305,57 +285,14 @@ export function ReviewPage({
         ))}
       </div>
 
-      <div className="card card-pad mt16">
-        <div className="row-between">
-          <h2 className="card-title mb0">优化建议</h2>
-            {!canAdvanced && <span className="badge badge-amber">Pro</span>}
-          </div>
-          {canAdvanced ? (
-            advice.length === 0 ? (
-              <p className="muted" style={{ fontSize: 13 }}>
-                回填至少一条复盘数据后，这里会生成下一轮优化建议。
-              </p>
-            ) : (
-              <div className="list mt8">
-                {advice.map((a, i) => (
-                  <div
-                    key={i}
-                    className="list-item"
-                    style={{
-                      borderLeft:
-                        a.kind === "positive"
-                          ? "3px solid var(--success)"
-                          : a.kind === "warning"
-                            ? "3px solid var(--warning)"
-                            : "3px solid var(--border-strong)",
-                    }}
-                  >
-                    <div className="list-item-main" style={{ fontSize: 13 }}>
-                      {a.text}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : (
-          <div>
-            <p className="muted" style={{ fontSize: 13 }}>
-              根据历史数据生成下一轮选题与改写建议。
-            </p>
-            <button className="btn btn-sm mt8" onClick={onUpgrade}>
-              升级解锁
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div className="card card-pad mt16">
-        <h2 className="card-title">复盘记录</h2>
+      {/* 历史复盘记录明细表 */}
+      <div className="card card-pad mt20">
+        <h2 className="card-title">详细复盘记录</h2>
         {records.length === 0 ? (
           <EmptyState
             icon={<BarChart3 size={24} aria-hidden />}
             title="还没有复盘记录"
-            hint="发布后回填数据，形成自己的运营闭环。"
+            hint="连接小红书自动同步，或在上方手动回填数据，形成自己的运营闭环。"
           />
         ) : (
           <div className="table-wrap">
