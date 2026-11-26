@@ -190,7 +190,7 @@ export function PortalHome({
         <div className="bm-container text-center">
           <div className="bm-hero-badge">
             <Sparkles size={14} className="bm-badge-icon" />
-            <span>小红书全链路 AI 运营平台 · <span className="bm-badge-highlight">sg.nexscp.com</span></span>
+            <span>小红书全链路 AI 运营平台 · <span className="bm-badge-highlight">sg.followaigc.com</span></span>
           </div>
 
           <h1 className="bm-hero-title">
@@ -788,7 +788,7 @@ export function PortalHome({
                 新一代小红书全链路 AI 创作与运营平台 · 赋能每一位认真记录生活的创作者。
               </p>
               <div className="bm-footer-meta">
-                <span>官方域名：sg.nexscp.com</span>
+                <span>官方域名：sg.followaigc.com</span>
                 <span>商务合作：support@nexscp.com</span>
               </div>
             </div>
@@ -818,7 +818,7 @@ export function PortalHome({
           </div>
 
           <div className="bm-footer-bottom">
-            <span>© 2026 薯光 (sg.nexscp.com). All rights reserved.</span>
+            <span>© 2026 薯光 (sg.followaigc.com). All rights reserved.</span>
             <span>用心创作，赋能可信运营智能</span>
           </div>
         </div>
