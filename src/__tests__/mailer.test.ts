@@ -6,15 +6,15 @@ import {
 } from "../../server/mailer";
 
 describe("Mailer & Verification Code Service", () => {
-  it("uses support@nexscp.com as default sender", () => {
-    expect(DEFAULT_SENDER).toContain("support@nexscp.com");
+  it("uses support@followaigc.com as default sender", () => {
+    expect(DEFAULT_SENDER).toContain("support@followaigc.com");
   });
 
   it("builds branded verification email HTML with code and recipient", () => {
     const html = buildVerificationEmailHtml("849201", "creator@example.com");
     expect(html).toContain("849201");
     expect(html).toContain("creator@example.com");
-    expect(html).toContain("support@nexscp.com");
+    expect(html).toContain("support@followaigc.com");
     expect(html).toContain("重置密码身份验证");
     expect(html).toContain("10 分钟");
   });

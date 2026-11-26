@@ -18,7 +18,7 @@ export interface MailSendResult {
 }
 
 /** 默认发件邮箱地址 */
-export const DEFAULT_SENDER = "薯光 Rednote Studio <support@nexscp.com>";
+export const DEFAULT_SENDER = "薯光 Rednote Studio <support@followaigc.com>";
 
 /**
  * 构造富有品牌感的 HTML 验证码邮件内容
@@ -82,7 +82,7 @@ export function buildVerificationEmailHtml(code: string, recipientEmail: string)
           <!-- 底部署名 -->
           <tr>
             <td style="padding: 24px 40px; background-color: #fafbfd; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; line-height: 1.5;">
-              <p style="margin: 0;">此邮件为系统自动发出，发件邮箱：<a href="mailto:support@nexscp.com" style="color: #ff2442; text-decoration: none;">support@nexscp.com</a></p>
+              <p style="margin: 0;">此邮件为系统自动发出，发件邮箱：<a href="mailto:support@followaigc.com" style="color: #ff2442; text-decoration: none;">support@followaigc.com</a></p>
               <p style="margin: 4px 0 0;">© ${new Date().getFullYear()} Rednote Studio (薯光). All rights reserved.</p>
             </td>
           </tr>
@@ -96,7 +96,7 @@ export function buildVerificationEmailHtml(code: string, recipientEmail: string)
 
 /**
  * 发送密码重置验证码邮件
- * 发件人固定或优先使用 support@nexscp.com
+ * 发件人固定或优先使用 support@followaigc.com
  */
 export async function sendVerificationEmail(
   toEmail: string,
@@ -198,7 +198,7 @@ export async function sendEmail(
         host: smtpHost,
         port: Number(process.env.SMTP_PORT) || 465,
         secure: process.env.SMTP_SECURE === "true" || (Number(process.env.SMTP_PORT) === 465),
-        user: process.env.SMTP_USER || "support@nexscp.com",
+        user: process.env.SMTP_USER || "support@followaigc.com",
         pass: process.env.SMTP_PASS || "",
         from,
         to,

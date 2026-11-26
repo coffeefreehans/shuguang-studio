@@ -27,8 +27,8 @@ export default defineConfig({
     rollupOptions: {
       // 双入口：/ 给用户端，/admin 给运营后台（后台代码不进用户包）
       input: {
-        main: resolve(__dirname, "index.html"),
-        admin: resolve(__dirname, "admin.html"),
+        main: "index.html",
+        admin: "admin.html",
       },
     },
   },

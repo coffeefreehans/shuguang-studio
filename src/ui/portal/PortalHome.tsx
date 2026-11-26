@@ -766,7 +766,7 @@ export function PortalHome({
               </ul>
               <button
                 className="bm-btn-outline"
-                onClick={() => window.open("mailto:support@nexscp.com?subject=Team矩阵版咨询")}
+                onClick={() => window.open("mailto:support@followaigc.com?subject=Team矩阵版咨询")}
               >
                 咨询开通
               </button>
@@ -789,7 +789,7 @@ export function PortalHome({
               </p>
               <div className="bm-footer-meta">
                 <span>官方域名：sg.followaigc.com</span>
-                <span>商务合作：support@nexscp.com</span>
+                <span>商务合作：support@followaigc.com</span>
               </div>
             </div>
 
@@ -810,7 +810,7 @@ export function PortalHome({
               </div>
               <div className="bm-footer-col">
                 <h5>生态与支持</h5>
-                <a href="https://nexscp.com/" target="_blank" rel="noopener">Nexscp 平台</a>
+                <a href="https://sg.followaigc.com/" target="_blank" rel="noopener">FollowAIGC 平台</a>
                 <a onClick={() => onEnterConsole("settings")}>系统与服务配置</a>
                 <a onClick={onOpenLogin}>账号安全中心</a>
               </div>

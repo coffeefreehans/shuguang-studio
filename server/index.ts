@@ -640,7 +640,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const code = String(Math.floor(100000 + Math.random() * 900000));
       saveVerificationCode(email, code, Date.now() + 10 * 60 * 1000);
 
-      // 通过 support@nexscp.com 真实邮件通道（Resend / Cloud-Mail / SMTP / 开发测试控制台）分发
+      // 通过 support@followaigc.com 真实邮件通道（Resend / Cloud-Mail / SMTP / 开发测试控制台）分发
       const mailResult = await sendVerificationEmail(email, code);
 
       send(res, 200, {
@@ -650,7 +650,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         message:
           mailResult.provider === "dev-mock"
             ? "验证码已生成（模拟环境已在服务端控制台输出）"
-            : "验证码已通过 support@nexscp.com 发送至您的邮箱，请查收",
+            : "验证码已通过 support@followaigc.com 发送至您的邮箱，请查收",
       });
       return;
     }
