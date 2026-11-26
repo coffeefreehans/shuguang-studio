@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 
 export default defineConfig({
+  root: resolve(__dirname),
   plugins: [
     react(),
     // node:sqlite 是 Node 22.5+ 内置模块，Vite 5 的内置清单未收录；
@@ -17,6 +18,9 @@ export default defineConfig({
     },
   ],
   server: {
+    fs: {
+      strict: false,
+    },
     proxy: {
       "/api": "http://localhost:8787",
       // 开发时也能直接访问 /admin 入口
