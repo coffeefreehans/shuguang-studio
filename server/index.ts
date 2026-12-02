@@ -697,7 +697,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         message:
           mailResult.provider === "dev-mock"
             ? "验证码已生成（模拟环境已在服务端控制台输出）"
-            : "验证码已通过 support@followaigc.com 发送至您的邮箱，请查收",
+            : "验证码已发送至您的邮箱，请查收",
       });
       return;
     }

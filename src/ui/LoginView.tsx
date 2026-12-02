@@ -257,7 +257,7 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
               ? "登录你的工作台，继续内容运营"
               : mode === "register"
                 ? "注册即送免费额度，需通过邮箱验证码完成验证"
-                : "验证码将由 support@followaigc.com 发送，验证后直接重置密码并自动登录"}
+                : "验证码将发送至您的注册邮箱，验证后直接重置密码并自动登录"}
           </p>
 
           <div className="field">
