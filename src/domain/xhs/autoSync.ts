@@ -79,3 +79,59 @@ export function toPerformanceRecord(stats: CreatorNoteStats, noteId: string) {
     recordedAt: Date.now(),
   } as const;
 }
+
+/**
+ * 手动刷新同步时判断今日是否需要补充记录（指标相较今天最新自动记录有增长则写入）。
+ */
+export function hasTodayStatsIncreased(
+  noteId: string,
+  stats: CreatorNoteStats,
+  records: Array<{
+    noteId: string;
+    note: string;
+    recordedAt: number;
+    viewCount: number;
+    likeCount: number;
+    favoriteCount: number;
+    commentCount: number;
+    shareCount: number;
+  }>,
+): boolean {
+  const today = new Date().toDateString();
+  const todayAuto = records
+    .filter((r) => r.noteId === noteId && r.note.startsWith("auto:") && new Date(r.recordedAt).toDateString() === today)
+    .sort((a, b) => b.recordedAt - a.recordedAt);
+  if (todayAuto.length === 0) return true;
+  const latest = todayAuto[0];
+  return (
+    stats.views > latest.viewCount ||
+    stats.likes > latest.likeCount ||
+    stats.favorites > latest.favoriteCount ||
+    stats.comments > latest.commentCount ||
+    stats.shares > latest.shareCount
+  );
+}
+
+/** 将创作者中心同步到的未匹配历史笔记转为本地已发布内容资产。 */
+export function toImportedNote(
+  stats: CreatorNoteStats,
+  track: string,
+  accountId: string,
+): Note {
+  const now = Date.now();
+  return {
+    id: `xhs-${stats.noteId}`,
+    track,
+    goal: "经验分享",
+    topicTitle: stats.title,
+    selectedTitle: stats.title,
+    bodyText: "",
+    tags: [],
+    coverText: stats.title.slice(0, 12),
+    commentGuide: "",
+    status: "published",
+    accountId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}

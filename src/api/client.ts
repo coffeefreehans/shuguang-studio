@@ -321,6 +321,11 @@ export function apiMyNotes(token: string): Promise<{ notes: CreatorNoteStats[]; 
   return request("/xhs/my-notes", { token, method: "GET" });
 }
 
+/** 轻量检测创作者中心连接状态（不触发页面跳转，避免扫码期间二维码失效） */
+export function apiMyNotesStatus(token: string): Promise<{ connected: boolean }> {
+  return request("/xhs/my-notes/status", { token, method: "GET" });
+}
+
 /** 连接我的号：返回创作者中心登录二维码 */
 export function apiMyNotesQr(token: string): Promise<{ qrCode: string }> {
   return request("/xhs/my-notes/qr", { token, method: "POST" });

@@ -39,10 +39,10 @@ export function AuditPanel({ env, official, model }: {
         <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Play size={16} aria-hidden />
-            {loading ? "体检中…" : started ? "重新体检 (免费 · 0 积分)" : "开始体检 (免费 · 0 积分)"}
+            {loading ? "体检中…" : started ? "重新体检 (免费)" : "开始体检 (免费)"}
           </button>
           <span className="muted" style={{ fontSize: 12.5 }}>
-            六维算法规则引擎 · 0 积分消耗
+            六维算法规则引擎 · 免费使用
           </span>
         </div>
         <RunError error={error} />

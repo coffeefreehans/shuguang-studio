@@ -8,25 +8,23 @@ import { useStore } from "../store/store";
 interface CreditsRuleModalProps {
   onClose: () => void;
   onUpgrade?: () => void;
-  onOpenSettings?: () => void;
 }
 
 export function CreditsRuleModal({
   onClose,
   onUpgrade,
-  onOpenSettings,
 }: CreditsRuleModalProps) {
   const { state } = useStore();
   const [filterCat, setFilterCat] = useState<string>("all");
 
   const plan = state.plan as Plan;
-  const isCustomKey = state.llmConfig.provider === "openai";
   const used = state.generateCount;
   const quota = getQuota(plan, "content.generate");
   const remaining = quotaRemaining(plan, "content.generate", used);
   const percent = Math.min(100, Math.round((used / Math.max(1, quota)) * 100));
 
   const filteredRules = FEATURE_CREDIT_RULES.filter((r) => {
+    if (r.id === "custom_key") return false;
     if (filterCat === "all") return true;
     if (filterCat === "free") return r.isFree;
     return r.category === filterCat;
@@ -61,7 +59,7 @@ export function CreditsRuleModal({
               </h2>
             </div>
             <p className="muted mt4" style={{ fontSize: 13 }}>
-              透明计费 · 按业务交付价值整数扣除 · 规则引擎与自建 Key 零消耗
+              透明计费 · 按业务交付价值整数扣除 · 基础规则工具零消耗
             </p>
           </div>
           <button className="btn-close" onClick={onClose} aria-label="关闭">
@@ -85,9 +83,6 @@ export function CreditsRuleModal({
                 我的算力资产
               </span>
               <span className="badge badge-blue">{PLAN_LABELS[plan]}</span>
-              {isCustomKey && (
-                <span className="badge badge-green">已开启自建 Key · 免扣平台积分</span>
-              )}
             </div>
             <span className="muted" style={{ fontSize: 12 }}>
               每月自动重置周期
@@ -167,9 +162,6 @@ export function CreditsRuleModal({
           </div>
           <div>
             • <b>永久免费项目</b>：起号总控、账号体检、笔记复盘、3:4 高清 PNG 渲染与手动编辑<b>永久 0 积分</b>。
-          </div>
-          <div>
-            • <b>自建 Key 零扣费</b>：在「设置 → 账号与算力」配置您自己的 DeepSeek / OpenAI Key 后，所有 AI 功能直连，<b>免扣平台积分</b>。
           </div>
         </div>
 
@@ -255,21 +247,8 @@ export function CreditsRuleModal({
         {/* 底部操作区 */}
         <div
           className="row-between mt16"
-          style={{ alignItems: "center", borderTop: "1px solid var(--border)", paddingTop: 14 }}
+          style={{ alignItems: "center", justifyContent: "flex-end", borderTop: "1px solid var(--border)", paddingTop: 14 }}
         >
-          <div className="row" style={{ gap: 8 }}>
-            {onOpenSettings && (
-              <button
-                className="btn btn-sm btn-ghost"
-                onClick={() => {
-                  onClose();
-                  onOpenSettings();
-                }}
-              >
-                配置自建 Key（免扣积分）
-              </button>
-            )}
-          </div>
           <div className="row" style={{ gap: 10 }}>
             <button className="btn btn-sm" onClick={onClose}>
               我知道了

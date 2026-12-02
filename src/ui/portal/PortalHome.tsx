@@ -806,7 +806,7 @@ export function PortalHome({
                 <a onClick={() => onEnterConsole("dashboard")}>工作台首页</a>
                 <a onClick={() => onEnterConsole("library")}>内容资产库</a>
                 <a onClick={() => onEnterConsole("ranking")}>热帖排行榜</a>
-                <a onClick={() => onEnterConsole("settings")}>系统与 API</a>
+                <a onClick={() => onEnterConsole("settings")}>账号与算力设置</a>
               </div>
               <div className="bm-footer-col">
                 <h5>生态与支持</h5>

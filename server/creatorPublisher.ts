@@ -8,7 +8,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { withCollectorPage } from "./xiaohongshu";
+import { withCollectorPage, withUserCollectorPage } from "./xiaohongshu";
 
 const PUBLISH_PAGE = "https://creator.xiaohongshu.com/publish/publish?target=note";
 
@@ -52,12 +52,19 @@ async function firstVisible(page: import("playwright-core").Page, selectors: str
   return null;
 }
 
-export async function publishNoteViaCreator(input: AutoPublishInput): Promise<AutoPublishResult> {
+export async function publishNoteViaCreator(
+  input: AutoPublishInput,
+  userId?: number,
+): Promise<AutoPublishResult> {
   const title = input.title.trim().slice(0, 20);
   const tagLine = input.tags.length ? `\n${input.tags.map((t) => `#${t}`).join(" ")}` : "";
   const isImages = input.images.length > 0;
 
-  return withCollectorPage(async (page) => {
+  const runPage = typeof userId === "number" && userId > 0
+    ? (fn: (page: import("playwright-core").Page) => Promise<AutoPublishResult>) => withUserCollectorPage(userId, fn)
+    : withCollectorPage;
+
+  return runPage(async (page) => {
     await page.goto(PUBLISH_PAGE, { waitUntil: "domcontentloaded", timeout: 45_000 });
     await page.waitForTimeout(3_000);
 

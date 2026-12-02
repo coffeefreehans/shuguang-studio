@@ -383,7 +383,6 @@ export function Dashboard({
         <CreditsRuleModal
           onClose={() => setShowCreditsModal(false)}
           onUpgrade={onUpgrade}
-          onOpenSettings={() => onNavigate("settings")}
         />
       )}
     </div>

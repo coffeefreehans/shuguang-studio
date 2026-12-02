@@ -133,11 +133,9 @@ export function Layout({
     });
   };
 
-  const isCustomKey = state.llmConfig.provider === "openai";
   const used = state.generateCount;
   const quota = getQuota(plan, "content.generate");
   const remaining = quotaRemaining(plan, "content.generate", used);
-  const quotaPercent = Math.min(100, Math.round((used / Math.max(1, quota)) * 100));
 
   return (
     <div className={`app ${isCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -297,62 +295,9 @@ export function Layout({
               })}
             </div>
           ))}
-
-          <div className="nav-group" style={{ marginTop: "auto" }}>
-            {!isCollapsed && <div className="nav-group-label">系统设置</div>}
-            <button
-              className={`nav-item ${page === "settings" ? "active" : ""}`}
-              onClick={() => onNavigate("settings")}
-              aria-current={page === "settings" ? "page" : undefined}
-              title={isCollapsed ? "账号与算力设置" : undefined}
-              style={{ position: "relative" }}
-            >
-              {page === "settings" && (
-                <motion.span
-                  layoutId="nav-active"
-                  transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    borderRadius: "9999px",
-                    background: "#0b0f19",
-                    zIndex: 0,
-                  }}
-                />
-              )}
-              <Settings size={17} aria-hidden style={{ position: "relative", zIndex: 1, flexShrink: 0 }} />
-              {!isCollapsed && <span style={{ position: "relative", zIndex: 1 }}>账号与算力设置</span>}
-            </button>
-          </div>
         </div>
 
         <div className="sidebar-foot" style={{ marginTop: 10 }}>
-          {!isCollapsed && (
-            <div
-              className="plan-card"
-              onClick={() => setShowCreditsModal(true)}
-              style={{ cursor: "pointer" }}
-              title="点击查看算力积分明细与消耗规则"
-            >
-              <div className="row-between" style={{ alignItems: "center" }}>
-                <div className="plan-name">{PLAN_LABELS[plan]}</div>
-                <span className="badge badge-amber" style={{ fontSize: 11, padding: "1px 6px" }}>
-                  {isCustomKey ? "自建 Key" : `余 ${remaining} 积分`}
-                </span>
-              </div>
-              <div className="plan-hint" style={{ marginTop: 4, fontSize: 11.5 }}>
-                {isCustomKey ? "免扣平台积分直连" : `已用 ${used} / 上限 ${quota} 积分`}
-              </div>
-              {!isCustomKey && (
-                <div className="quota-progress-track mt6" style={{ height: 4, background: "rgba(0,0,0,0.06)" }}>
-                  <div
-                    className="quota-progress-fill"
-                    style={{ width: `${quotaPercent}%`, background: "var(--accent)" }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
           {!isCollapsed && (
             <button className="btn btn-primary btn-block" onClick={onUpgrade}>
               升级套餐
@@ -409,14 +354,10 @@ export function Layout({
               title="点击查看当前算力积分与各功能消耗明细"
             >
               <Zap size={14} style={{ color: "#d97706" }} />
-              <span>
-                {isCustomKey ? "自建Key免扣" : `剩余 ${remaining} 积分`}
+              <span>{`剩余 ${remaining} 积分`}</span>
+              <span style={{ fontSize: 11, opacity: 0.75, fontWeight: 500 }}>
+                ({quota})
               </span>
-              {!isCustomKey && (
-                <span style={{ fontSize: 11, opacity: 0.75, fontWeight: 500 }}>
-                  ({quota})
-                </span>
-              )}
             </button>
 
             <div className="topbar-status-chip" title="AI 创作运营引擎在线">
@@ -435,17 +376,18 @@ export function Layout({
             </button>
 
             <div
-              className="topbar-profile-chip"
+              className={`topbar-profile-chip ${page === "settings" ? "active" : ""}`}
               onClick={() => onNavigate("settings")}
               role="button"
               tabIndex={0}
-              title="点击进入账号设置"
+              title="点击进入账号与算力设置"
             >
               <span className="topbar-avatar" style={{ background: "#0b0f19" }}>
                 {profile?.accountName ? profile.accountName.slice(0, 1) : "创"}
               </span>
               <span className="topbar-name">{profile?.accountName || "创作者"}</span>
               <span className="topbar-track-tag">{profile?.contentTrack || "小红书"}</span>
+              <Settings size={13} aria-hidden style={{ color: "var(--text-3)", marginLeft: 2, flexShrink: 0 }} />
             </div>
             <button
               className="topbar-plan-btn"
@@ -498,7 +440,6 @@ export function Layout({
         <CreditsRuleModal
           onClose={() => setShowCreditsModal(false)}
           onUpgrade={onUpgrade}
-          onOpenSettings={() => onNavigate("settings")}
         />
       )}
     </div>

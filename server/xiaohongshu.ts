@@ -175,6 +175,7 @@ const maximumItemsPerCategory = Math.min(
 );
 
 let contextPromise: Promise<BrowserContext> | null = null;
+let activeUserContext: { userId: number; promise: Promise<BrowserContext> } | null = null;
 let operationQueue: Promise<void> = Promise.resolve();
 
 /** 把页面上的“1.2万”等计数转换为整数。 */
@@ -352,6 +353,47 @@ async function getBrowserContext(): Promise<BrowserContext> {
   return contextPromise;
 }
 
+/** 按用户隔离的持久化浏览器上下文（用于创作者中心私有扫码与数据同步/发布）。 */
+async function getUserBrowserContext(userId: number): Promise<BrowserContext> {
+  if (activeUserContext && activeUserContext.userId === userId) {
+    return activeUserContext.promise;
+  }
+  if (activeUserContext) {
+    const prev = await activeUserContext.promise.catch(() => null);
+    activeUserContext = null;
+    if (prev) await prev.close().catch(() => undefined);
+  }
+  const userProfilePath = path.join(path.dirname(profilePath), "xhs-users", `u-${userId}`);
+  const promise = (async () => {
+    mkdirSync(userProfilePath, { recursive: true });
+    clearStaleProfileLock(userProfilePath);
+    const executablePath = findBrowserExecutable();
+    if (!executablePath) {
+      throw new Error(
+        "未找到 Chrome/Edge/Chromium，请安装浏览器或设置 XHS_BROWSER_PATH",
+      );
+    }
+    return chromium.launchPersistentContext(userProfilePath, {
+      executablePath,
+      headless,
+      locale: "zh-CN",
+      viewport: { width: 1440, height: 900 },
+      args: [
+        "--disable-blink-features=AutomationControlled",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        ...(!headless ? ["--window-position=-32000,-32000"] : []),
+      ],
+    });
+  })().catch((error) => {
+    if (activeUserContext?.userId === userId) activeUserContext = null;
+    throw error;
+  });
+  activeUserContext = { userId, promise };
+  return promise;
+}
+
 /** 串行使用同一页面，避免登录、状态轮询和采集互相导航。 */
 export async function withCollectorPage<T>(action: (page: Page) => Promise<T>): Promise<T> {
   const previousOperation = operationQueue;
@@ -362,6 +404,29 @@ export async function withCollectorPage<T>(action: (page: Page) => Promise<T>): 
   await previousOperation;
   try {
     const context = await getBrowserContext();
+    const pages = context.pages();
+    const page = pages[0] || (await context.newPage());
+    page.setDefaultTimeout(30_000);
+    page.setDefaultNavigationTimeout(60_000);
+    return await action(page);
+  } finally {
+    releaseOperation();
+  }
+}
+
+/** 串行执行指定用户的创作者中心操作（按用户隔离会话与 Cookie）。 */
+export async function withUserCollectorPage<T>(
+  userId: number,
+  action: (page: Page) => Promise<T>,
+): Promise<T> {
+  const previousOperation = operationQueue;
+  let releaseOperation = (): void => undefined;
+  operationQueue = new Promise<void>((resolve) => {
+    releaseOperation = resolve;
+  });
+  await previousOperation;
+  try {
+    const context = await getUserBrowserContext(userId);
     const pages = context.pages();
     const page = pages[0] || (await context.newPage());
     page.setDefaultTimeout(30_000);
@@ -601,6 +666,11 @@ export async function collectXhsCategory(
 
 /** 关闭采集浏览器，主要用于进程优雅退出。 */
 export async function closeXhsBrowser(): Promise<void> {
+  if (activeUserContext) {
+    const uc = await activeUserContext.promise.catch(() => null);
+    activeUserContext = null;
+    if (uc) await uc.close().catch(() => undefined);
+  }
   if (!contextPromise) return;
   const context = await contextPromise.catch(() => null);
   contextPromise = null;

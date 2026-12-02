@@ -210,18 +210,6 @@ export const FEATURE_CREDIT_RULES: FeatureCreditRule[] = [
     description: "对照大盘基准线定位卡点问题（点击率/互动率/完读率），免费执行",
     engine: "free",
   },
-
-  // 5. 通用与外接
-  {
-    id: "custom_key",
-    name: "自建 API Key 模式",
-    category: "通用",
-    credits: 0,
-    isFree: true,
-    unit: "永久",
-    description: "在账号设置中配置自己的 OpenAI / DeepSeek Key，直连生成，平台 0 扣点",
-    engine: "free",
-  },
 ];
 
 /** 获取单个功能的算力积分扣除数 */

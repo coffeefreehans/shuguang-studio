@@ -74,7 +74,7 @@ import {
   getXhsLoginStatus,
   collectNoteComments,
 } from "./xiaohongshu";
-import { collectMyNoteStats, getCreatorLoginQr } from "./creatorCollector";
+import { checkCreatorLoginStatus, collectMyNoteStats, getCreatorLoginQr } from "./creatorCollector";
 import { publishNoteViaCreator } from "./creatorPublisher";
 import { loadPublishAssets, savePublishAssets } from "./publishAssets";
 import { createCheckoutSession, getStripeConfig, retrieveCheckoutSession } from "./stripe";
@@ -924,9 +924,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
     // 我的号数据监听：抓取创作者中心笔记数据（自动复盘数据源）
     if (method === "GET" && pathname === "/api/xhs/my-notes") {
-      authUser(req);
+      const user = authUser(req);
       try {
-        const notes = await collectMyNoteStats();
+        const notes = await collectMyNoteStats(user.id);
         send(res, 200, { notes, connected: true });
       } catch (err) {
         const message = err instanceof Error ? err.message : "采集失败";
@@ -939,10 +939,22 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
-    if (method === "POST" && pathname === "/api/xhs/my-notes/qr") {
-      authUser(req);
+    // 轻量检测创作者中心扫码连接状态（轮询时不重载登录页，防止二维码刷新失效）
+    if (method === "GET" && pathname === "/api/xhs/my-notes/status") {
+      const user = authUser(req);
       try {
-        const qrCode = await getCreatorLoginQr();
+        const connected = await checkCreatorLoginStatus(user.id);
+        send(res, 200, { connected });
+      } catch {
+        send(res, 200, { connected: false });
+      }
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/xhs/my-notes/qr") {
+      const user = authUser(req);
+      try {
+        const qrCode = await getCreatorLoginQr(user.id);
         send(res, 200, { qrCode });
       } catch (err) {
         sendError(res, 409, err instanceof Error ? err.message : "二维码获取失败");
@@ -987,7 +999,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           tags: pubTags,
           images: assetImages.map((f) => `data:image/png;base64,${f.toString("base64")}`),
           mode: pubMode,
-        });
+        }, user.id);
         if (!result.ok && result.message === "NEED_CONNECT") {
           return sendError(res, 409, "请先在「账号设置 → 数据自动同步」扫码连接你的小红书号");
         }

@@ -556,7 +556,7 @@ export function LibraryPage({
                         coverText: editing.coverText,
                       },
                     }}
-                    official={state.llmConfig.provider !== "openai"}
+                    official={true}
                     model=""
                   />
                 )}
@@ -575,7 +575,7 @@ export function LibraryPage({
                         goal: editing.goal,
                       },
                     }}
-                    official={state.llmConfig.provider !== "openai"}
+                    official={true}
                     model=""
                   />
                 )}

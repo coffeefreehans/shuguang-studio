@@ -98,7 +98,7 @@ function initializer(): AppState {
     packages: persisted?.packages ?? {},
     records: persisted?.records ?? [],
     generateCount: persisted?.generateCount ?? 0,
-    llmConfig: persisted?.llmConfig ?? { ...DEFAULT_LLM_CONFIG },
+    llmConfig: { ...DEFAULT_LLM_CONFIG },
     auth: persisted?.auth ?? null,
     cases: persisted?.cases ?? [],
     models: persisted?.models ?? [],
