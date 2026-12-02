@@ -14,6 +14,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
+import { PasswordInput } from "../ui/PasswordInput";
 import {
   apiAdminCheckAllModelApis,
   apiAdminCheckModelApi,
@@ -192,10 +193,8 @@ export function AdminApp() {
           </div>
           <div className="field mt16">
             <label htmlFor="admin-password">管理密码</label>
-            <input
+            <PasswordInput
               id="admin-password"
-              className="input"
-              type="password"
               value={password}
               autoFocus
               onChange={(e) => setPassword(e.target.value)}

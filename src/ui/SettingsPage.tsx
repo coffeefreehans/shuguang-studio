@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Save, Trash2 } from "lucide-react";
 import { getActiveProfile, useStore } from "../store/store";
 import { AccountSyncCard } from "./AutoSyncCard";
+import { PasswordInput } from "./PasswordInput";
 import {
   apiEnabled,
   apiLogout,
@@ -312,10 +313,8 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
                 </div>
                 <div className="field">
                   <label htmlFor="llm-key">API Key（可留空）</label>
-                  <input
+                  <PasswordInput
                     id="llm-key"
-                    className="input"
-                    type="password"
                     value={llm.apiKey}
                     onChange={(e) => setLlm({ ...llm, apiKey: e.target.value })}
                     placeholder="本地模型通常无需 Key"

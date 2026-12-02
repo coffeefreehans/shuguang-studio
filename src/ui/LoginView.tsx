@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { BarChart3, PenLine, Sparkles, X } from "lucide-react";
+import { ArrowLeft, BarChart3, PenLine, Sparkles, X } from "lucide-react";
 import { useStore } from "../store/store";
 import { BrandLogo } from "./BrandLogo";
+import { PasswordInput } from "./PasswordInput";
 import {
   apiLogin,
   apiRegister,
@@ -143,6 +144,15 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
     }
   }
 
+  function switchMode(next: "login" | "register" | "forgot") {
+    setMode(next);
+    setError("");
+    setMessage("");
+    if (next !== "forgot") {
+      setDevCodeHint("");
+    }
+  }
+
   const formContent = (
     <div className="login-card" style={isModal ? { maxWidth: 460, margin: "0 auto", border: "none", boxShadow: "none", padding: "16px 8px" } : undefined}>
       {isModal && (
@@ -164,6 +174,17 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
           <div className="strong" style={{ fontSize: 16 }}>薯光</div>
         </div>
       )}
+          {mode === "forgot" && (
+            <button
+              type="button"
+              className="auth-back-link"
+              onClick={() => switchMode("login")}
+            >
+              <ArrowLeft size={14} aria-hidden />
+              <span>返回登录</span>
+            </button>
+          )}
+
           <h2 className="login-heading">
             {mode === "login"
               ? "欢迎回来"
@@ -171,51 +192,13 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
                 ? "创建账号"
                 : "找回密码"}
           </h2>
-          <p className="muted" style={{ fontSize: 13, margin: "4px 0 18px" }}>
+          <p className="muted" style={{ fontSize: 13, margin: "4px 0 20px" }}>
             {mode === "login"
               ? "登录你的工作台，继续内容运营"
               : mode === "register"
                 ? "注册即送免费额度，数据自动云端同步"
                 : "验证码将由 support@followaigc.com 发送，验证后直接重置密码并自动登录"}
           </p>
-
-          <div className="pill-group" style={{ marginBottom: 18 }}>
-            <button
-              type="button"
-              className={`pill ${mode === "login" ? "active" : ""}`}
-              onClick={() => {
-                setMode("login");
-                setError("");
-                setMessage("");
-                setDevCodeHint("");
-              }}
-            >
-              登录
-            </button>
-            <button
-              type="button"
-              className={`pill ${mode === "register" ? "active" : ""}`}
-              onClick={() => {
-                setMode("register");
-                setError("");
-                setMessage("");
-                setDevCodeHint("");
-              }}
-            >
-              注册
-            </button>
-            <button
-              type="button"
-              className={`pill ${mode === "forgot" ? "active" : ""}`}
-              onClick={() => {
-                setMode("forgot");
-                setError("");
-                setMessage("");
-              }}
-            >
-              找回密码
-            </button>
-          </div>
 
           <div className="field">
             <label htmlFor="login-email">邮箱</label>
@@ -239,21 +222,14 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
                   <button
                     type="button"
                     className="btn-text"
-                    style={{ fontSize: 12, color: "var(--accent)" }}
-                    onClick={() => {
-                      setMode("forgot");
-                      setError("");
-                      setMessage("");
-                    }}
+                    onClick={() => switchMode("forgot")}
                   >
                     忘记密码？
                   </button>
                 )}
               </div>
-              <input
+              <PasswordInput
                 id="login-password"
-                className="input"
-                type="password"
                 autoComplete={mode === "login" ? "current-password" : "new-password"}
                 placeholder={mode === "register" ? "至少 6 位" : "输入密码"}
                 value={password}
@@ -305,10 +281,9 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
 
               <div className="field">
                 <label htmlFor="reset-new-password">设置新密码</label>
-                <input
+                <PasswordInput
                   id="reset-new-password"
-                  className="input"
-                  type="password"
+                  autoComplete="new-password"
                   placeholder="设置至少 6 位新密码"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -317,10 +292,9 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
 
               <div className="field">
                 <label htmlFor="reset-confirm-password">再次确认新密码</label>
-                <input
+                <PasswordInput
                   id="reset-confirm-password"
-                  className="input"
-                  type="password"
+                  autoComplete="new-password"
                   placeholder="再次输入新密码确认"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -344,11 +318,7 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
                   type="button"
                   className="btn btn-sm btn-block mt8"
                   style={{ background: "var(--surface)", color: "var(--text)" }}
-                  onClick={() => {
-                    setMode("register");
-                    setError("");
-                    setMessage("");
-                  }}
+                  onClick={() => switchMode("register")}
                 >
                   去注册此邮箱账号 →
                 </button>
@@ -375,6 +345,37 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
                   ? "注册并登录"
                   : "重置密码并进入工作台"}
           </button>
+
+          <div className="auth-switch-row">
+            {mode === "login" && (
+              <>
+                <span>还没有账号？</span>
+                <button type="button" className="btn-text" onClick={() => switchMode("register")}>
+                  立即注册
+                </button>
+              </>
+            )}
+            {mode === "register" && (
+              <>
+                <span>已有账号？</span>
+                <button type="button" className="btn-text" onClick={() => switchMode("login")}>
+                  返回登录
+                </button>
+              </>
+            )}
+            {mode === "forgot" && (
+              <>
+                <span>想起密码了？</span>
+                <button type="button" className="btn-text" onClick={() => switchMode("login")}>
+                  返回登录
+                </button>
+                <span className="auth-switch-sep">·</span>
+                <button type="button" className="btn-text" onClick={() => switchMode("register")}>
+                  注册新账号
+                </button>
+              </>
+            )}
+          </div>
 
           <p className="muted" style={{ fontSize: 12, textAlign: "center", margin: "14px 0 0" }}>
             支持电脑端与安卓手机端无缝协同，笔记资产自动云端同步
