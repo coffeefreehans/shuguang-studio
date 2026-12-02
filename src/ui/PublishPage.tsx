@@ -118,7 +118,7 @@ export function PublishPage({
         <div>
           <h1 className="page-title">发布中心</h1>
           <p className="page-desc">
-            半自动发布：整理发布包、复制素材，由你在小红书内完成最终发布。
+            整理发布素材，或同步小红书创作平台状态。
           </p>
         </div>
       </div>

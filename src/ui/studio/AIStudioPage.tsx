@@ -90,8 +90,8 @@ export function AIStudioPage({
           <h1 className="page-title">运营工坊</h1>
           <p className="page-desc">
             {activeTool
-              ? `${getToolMeta(activeTool).name} —— ${getToolMeta(activeTool).tagline}`
-              : `账号「${profile.accountName}」· 赛道「${profile.contentTrack}」—— AI 智作引擎赋能，11 大专用模型工坊覆盖从定位到复盘完整闭环。`}
+              ? `${getToolMeta(activeTool).name} · ${getToolMeta(activeTool).tagline}`
+              : `${profile.accountName} · ${profile.contentTrack}`}
           </p>
         </div>
       </div>

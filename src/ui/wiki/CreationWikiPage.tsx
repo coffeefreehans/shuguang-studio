@@ -103,15 +103,9 @@ export function CreationWikiPage({ notify, onNavigateToStudio }: CreationWikiPag
       {/* 顶部标题与导航栏 */}
       <div className="page-head">
         <div>
-          <div className="row" style={{ alignItems: "center", gap: 10 }}>
-            <h1 className="page-title">创作百科</h1>
-            <span className="badge badge-green" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <ShieldCheck size={12} />
-              对标小红书 2026 官方社区公约
-            </span>
-          </div>
+          <h1 className="page-title">创作百科</h1>
           <p className="page-desc">
-            全生命周期创作安全护航 · 涵盖敏感极限词自查、一键安全修稿、官方防限流算法解剖与违规解救指南。
+            敏感词自查、安全改稿与限流排查参考。
           </p>
         </div>
       </div>

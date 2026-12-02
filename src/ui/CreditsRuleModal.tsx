@@ -59,7 +59,7 @@ export function CreditsRuleModal({
               </h2>
             </div>
             <p className="muted mt4" style={{ fontSize: 13 }}>
-              透明计费 · 按业务交付价值整数扣除 · 基础规则工具零消耗
+              按功能消耗积分，基础工具免费使用。
             </p>
           </div>
           <button className="btn-close" onClick={onClose} aria-label="关闭">
@@ -227,7 +227,7 @@ export function CreditsRuleModal({
                   <td style={{ padding: "8px 12px" }}>
                     {r.isFree ? (
                       <span className="badge badge-green" style={{ fontSize: 11 }}>
-                        免费 · 0 积分
+                        免费
                       </span>
                     ) : (
                       <span className="badge badge-blue" style={{ fontSize: 11 }}>

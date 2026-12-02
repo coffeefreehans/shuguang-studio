@@ -290,6 +290,10 @@ export function App() {
             onUpgrade={() => setShowUpgrade(true)}
             notify={notify}
             onNavigate={setPage}
+            onOpenTool={(toolId) => {
+              setGeneratePreset({ tool: toolId as StudioPreset["tool"] });
+              setPage("generate");
+            }}
             subTab={reviewSubTab}
             onSubTabChange={setReviewSubTab}
             presetNoteId={reviewNoteId ?? undefined}

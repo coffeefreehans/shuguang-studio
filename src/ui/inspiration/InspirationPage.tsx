@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ArrowRight,
-  Flame,
   Hash,
   Search,
   Sparkles,
@@ -149,15 +148,9 @@ export function InspirationPage({ notify, onSelectInspirationForGenerate }: Insp
     <div className="inspiration-page">
       <div className="page-head">
         <div>
-          <div className="row" style={{ alignItems: "center", gap: 10 }}>
-            <h1 className="page-title">笔记灵感</h1>
-            <span className="badge badge-amber" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <Flame size={12} style={{ color: "#ff2442" }} />
-              官方流量池定向推流标签
-            </span>
-          </div>
+          <h1 className="page-title">笔记灵感</h1>
           <p className="page-desc">
-            对标小红书官方创作者服务平台「笔记灵感」· 精选平台近期流量扶持热度选题，自带平台推流 Buff，一键带入 AI 工坊成文。
+            精选平台热度选题，一键带入运营工坊成稿。
           </p>
         </div>
       </div>

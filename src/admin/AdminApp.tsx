@@ -65,6 +65,7 @@ export function AdminApp() {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [xhsStatus, setXhsStatus] = useState<XhsLoginStatus | null>(null);
+  const [xhsLoading, setXhsLoading] = useState(false);
   const [qrCode, setQrCode] = useState("");
   const [qrLoading, setQrLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -83,16 +84,31 @@ export function AdminApp() {
 
   const load = useCallback(async (t: string) => {
     setLoading(true);
+    setXhsLoading(true);
+
+    // 采集状态检测需要启动/访问浏览器，独立异步加载，绝不阻塞概览与用户列表
+    apiAdminXhsStatus(t)
+      .then((xhs) => setXhsStatus(xhs))
+      .catch((e) => {
+        if (e instanceof Error && (e as Error & { status?: number }).status === 401) return;
+        setXhsStatus((prev) =>
+          prev ?? {
+            loggedIn: false,
+            browserReady: false,
+            message: e instanceof Error ? e.message : "采集状态检测失败",
+          },
+        );
+      })
+      .finally(() => setXhsLoading(false));
+
     try {
-      const [s, u, xhs, mp] = await Promise.all([
+      const [s, u, mp] = await Promise.all([
         apiAdminStats(t),
         apiAdminUsers(t),
-        apiAdminXhsStatus(t),
         apiAdminListModelApis(t).catch(() => ({ apis: [] as AdminModelApi[] })),
       ]);
       setStats(s);
       setUsers(u.users);
-      setXhsStatus(xhs);
       setModelApis(mp.apis);
       setError("");
     } catch (e) {
@@ -267,9 +283,11 @@ export function AdminApp() {
                   className={`admin-status-pill ${xhsStatus?.loggedIn ? "ok" : "off"}`}
                 >
                   {xhsStatus?.loggedIn ? <CheckCircle2 size={14} aria-hidden /> : <AlertCircle size={14} aria-hidden />}
-                  {xhsStatus?.loggedIn
-                    ? "已登录 · 搜索采集（指标最全）"
-                    : "游客模式 · 免登录采集中"}
+                  {xhsLoading && !xhsStatus
+                    ? "正在检测采集状态…"
+                    : xhsStatus?.loggedIn
+                      ? "已登录 · 搜索采集（指标最全）"
+                      : "游客模式 · 免登录采集中"}
                 </span>
                 <span className="muted" style={{ fontSize: 12 }}>
                   未登录也会自动同步出数；扫码后自动升级为更全的搜索采集（含收藏/评论）
@@ -471,7 +489,12 @@ export function AdminApp() {
                 显示 {filteredUsers.length} / {users.length} 条
               </span>
             </div>
-            {filteredUsers.length === 0 ? (
+            {loading && users.length === 0 ? (
+              <div className="empty">
+                <Users size={24} className="empty-icon" aria-hidden />
+                <div className="strong">正在加载用户列表…</div>
+              </div>
+            ) : filteredUsers.length === 0 ? (
               <div className="empty">
                 <Users size={24} className="empty-icon" aria-hidden />
                 <div className="strong">暂无匹配用户</div>

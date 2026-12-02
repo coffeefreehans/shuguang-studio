@@ -230,7 +230,7 @@ export function CasePage({
         <div>
           <h1 className="page-title">对标案例库</h1>
           <p className="page-desc">
-            爆款不是抄标题，是套文案骨架：开头钩子 + 正文推进 + 写法技巧 + 爆款逻辑。生成时选一个直接套用。
+            拆解开头钩子与正文骨架，生成时可直接套用。
           </p>
         </div>
         <div className="row wrap" style={{ gap: 10, flexShrink: 0 }}>

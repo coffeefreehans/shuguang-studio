@@ -54,62 +54,24 @@ interface AdviceDetail {
   toolId: string;
 }
 
-const ADVICE_MAP: Record<string, AdviceDetail> = {
-  view: {
-    title: "观看数提升建议",
-    metric: "2,977 (超过99%同类)",
-    benchmark: "同类均值 ~800",
-    analysis: "当前笔记在推荐公域曝光表现极为亮眼，主要得益于爆款选题与黄金首句的完读拉动。",
-    action: "建议保持当前更文节奏，并在正文第 2 屏加入悬念转折，进一步冲击更大流量池。",
-    toolId: "hotspot",
-  },
-  follower: {
-    title: "涨粉转化率提升建议",
-    metric: "4 (仅超过20%同类)",
-    benchmark: "同类均值 25+",
-    analysis: "读者虽然看完了内容并点赞，但并未点击关注，表明账号人设认知与长期关注理由不够明确。",
-    action: "前往【账号定位】明确人设定位公式，并在笔记末尾加入统一的个人 IP 关注钩子与连载预告。",
-    toolId: "positioning",
-  },
-  visitor: {
-    title: "主页访客数提升建议",
-    metric: "94 (仅超过23%同类)",
-    benchmark: "同类均值 220+",
-    analysis: "单篇爆文未能有效反哺主页，主页进店转化链条断裂。",
-    action: "优化个人主页简介文案、合集置顶前 3 篇门面笔记，并在成稿首评引导中引导点击头像查看完整专栏。",
-    toolId: "positioning",
-  },
-  publish: {
-    title: "发布数与发文节奏建议",
-    metric: "4 篇 (超过99%同类)",
-    benchmark: "同类均值 2~3 篇/周",
-    analysis: "内容储备与执行力充足，处于起号黄金爬坡期。",
-    action: "建议利用【发布排期中心】将发文时间锁定在晚高峰 19:30~20:30，最大化首小时自然流量权重。",
-    toolId: "writer",
-  },
-  interaction: {
-    title: "互动率提升建议",
-    metric: "253 (超过99%同类)",
-    benchmark: "同类均值 ~60",
-    analysis: "点赞率与评论率极高，形成了良好的 CES 算法反馈循环。",
-    action: "继续沉淀高共鸣评论钩子（如争议性观点/二选一投票），沉淀可复用的爆款互动模板。",
-    toolId: "writer",
-  },
-};
+function ratioToPctLabel(ratio: number) {
+  const pct = Math.min(99, Math.max(10, Math.round(ratio * 100)));
+  return `超过 ${pct}% 同类`;
+}
 
 interface NoteAnalysisItem {
   id: string;
   title: string;
   publishedAt: string;
   exposure: number;
-  clickRate: number; // %
-  completionRate: number; // %
+  engageRate: number; // %
+  favRate: number; // %
   interactCount: number;
   likeCount: number;
   favCount: number;
   commentCount: number;
   shareCount: number;
-  tag: "爆款黑马" | "高点击待完播" | "长尾稳定";
+  tag: "高互动" | "高收藏" | "稳定长尾";
   aiAnalysis: {
     strength: string;
     bottleneck: string;
@@ -121,61 +83,61 @@ interface NoteAnalysisItem {
 const SAMPLE_NOTES_ANALYSIS: NoteAnalysisItem[] = [
   {
     id: "note-1",
-    title: "微胖梨形身材必看！这套胶囊衣橱谁穿谁显瘦5斤",
+    title: "示例：微胖梨形身材必看！这套胶囊衣橱谁穿谁显瘦5斤",
     publishedAt: "10-22 19:45",
     exposure: 42600,
-    clickRate: 16.8,
-    completionRate: 46.2,
+    engageRate: 7.3,
+    favRate: 2.3,
     interactCount: 3120,
     likeCount: 1820,
     favCount: 980,
     commentCount: 240,
     shareCount: 80,
-    tag: "爆款黑马",
+    tag: "高互动",
     aiAnalysis: {
-      strength: "首图采用了强烈的「真实上身前后对比」与暖黄大字号，点击率高出同类 110%。",
-      bottleneck: "正文第 3 张图为纯单品陈列，完播留存略有下挫。",
-      action: "建议在第 3 图加入真人穿脱动图或尺寸尺码避坑标尺，进一步锁死完播率。",
+      strength: "首图采用了「真实上身前后对比」与醒目大字，吸引点击与点赞互动。",
+      bottleneck: "正文第 3 张图为纯单品陈列，收藏转化略有回落。",
+      action: "建议在第 3 图补充尺码对比或搭配公式，提升收藏率。",
       toolId: "writer",
     },
   },
   {
     id: "note-2",
-    title: "劝退！别再盲目买秋季风衣了，看懂这3个版型少花冤枉钱",
+    title: "示例：劝退！别再盲目买秋季风衣了，看懂这3个版型少花冤枉钱",
     publishedAt: "10-18 20:10",
     exposure: 28900,
-    clickRate: 14.5,
-    completionRate: 28.4,
+    engageRate: 5.0,
+    favRate: 1.6,
     interactCount: 1450,
     likeCount: 810,
     favCount: 460,
     commentCount: 130,
     shareCount: 50,
-    tag: "高点击待完播",
+    tag: "稳定长尾",
     aiAnalysis: {
-      strength: "「劝退避坑」型标题自带极强点击动机，前 1 小时曝光效率极高。",
-      bottleneck: "正文开门见山进入参数说教，前 3 秒缺乏情绪共鸣转折，导致阅读跳出。",
-      action: "前往【AI 运营工坊】在第 2 句置入共情故事钩子，将完播率拉升至 40% 以上。",
+      strength: "「劝退避坑」标题点击动机强，初始曝光表现较好。",
+      bottleneck: "正文开头偏参数罗列，前 3 秒缺少场景共鸣。",
+      action: "可在正文第 2 句补充真实穿搭场景，再引导评论互动。",
       toolId: "writer",
     },
   },
   {
     id: "note-3",
-    title: "平价护肤天花板！百元以内成分党真正回购空管的宝藏",
+    title: "示例：平价护肤清单！百元以内成分党回购推荐",
     publishedAt: "10-14 21:05",
     exposure: 19800,
-    clickRate: 9.8,
-    completionRate: 52.1,
+    engageRate: 8.5,
+    favRate: 3.1,
     interactCount: 1680,
     likeCount: 920,
     favCount: 610,
     commentCount: 110,
     shareCount: 40,
-    tag: "长尾稳定",
+    tag: "高收藏",
     aiAnalysis: {
-      strength: "内容干货度极高，看完整篇的读者收藏率高达 18.5%，长尾搜索流量持续输入。",
-      bottleneck: "封面字号偏小，缺乏视觉中心锚点，公域点击率仍有提升空间。",
-      action: "前往【封面排版工坊】将主标题对比度强化 30%，重新更换 3:4 视觉门面。",
+      strength: "内容清单结构清晰，读者收藏意愿高，适合持续承接搜索流量。",
+      bottleneck: "封面主标题字号偏小，公域滑过时识别度不足。",
+      action: "前往封面排版放大核心关键词，提高首屏点击效率。",
       toolId: "layout",
     },
   },
@@ -192,11 +154,10 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
   };
 
   const [period, setPeriod] = useState<"7d" | "30d">("30d");
-  const [mainTab, setMainTab] = useState<"note" | "live">("note");
   const [activeAdvice, setActiveAdvice] = useState<AdviceDetail | null>(null);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  // 聚合真实同步/回填的笔记与表现数据（每篇笔记取最新一条记录，避免多次同步重复累加）
+  // 聚合真实同步/回填的笔记与表现数据（每篇笔记取最新一条记录，并按近7日/近30日过滤）
   const liveSummary = useMemo(() => {
     const latestByNote = new Map<string, (typeof state.records)[number]>();
     for (const r of [...state.records].sort((a, b) => b.recordedAt - a.recordedAt)) {
@@ -204,7 +165,11 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
         latestByNote.set(r.noteId, r);
       }
     }
-    const items = [...latestByNote.values()];
+    const allLatest = [...latestByNote.values()];
+    const cutoff = Date.now() - (period === "7d" ? 7 : 30) * 86400_000;
+    const periodItems = allLatest.filter((r) => r.recordedAt >= cutoff);
+    const items = periodItems.length > 0 ? periodItems : allLatest;
+
     if (items.length === 0) {
       return {
         hasReal: false,
@@ -213,15 +178,23 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
         visitors: 94,
         published: 4,
         interactions: 253,
-        exposureLabel: "3 万",
-        viewsLabel: "3,863",
+        likes: 162,
+        favorites: 68,
+        comments: 23,
+        engageRate: 8.5,
+        viewsLabel: "2,977",
+        ratios: [0.95, 0.28, 0.32, 0.95, 0.88] as [number, number, number, number, number],
         notesList: SAMPLE_NOTES_ANALYSIS,
       };
     }
 
     const totalViews = items.reduce((s, r) => s + r.viewCount, 0);
     const totalInteractions = items.reduce((s, r) => s + interactionCount(r), 0);
+    const totalLikes = items.reduce((s, r) => s + r.likeCount, 0);
+    const totalFavs = items.reduce((s, r) => s + r.favoriteCount, 0);
+    const totalComments = items.reduce((s, r) => s + r.commentCount, 0);
     const totalFollowers = items.reduce((s, r) => s + (r.followerGrowth ?? 0), 0);
+    const engageRate = totalViews > 0 ? Math.round((totalInteractions / totalViews) * 1000) / 10 : 0;
     const published = Math.max(
       state.notes.filter((n) => n.status === "published").length,
       items.length,
@@ -231,22 +204,22 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
       .map((r) => {
         const n = state.notes.find((x) => x.id === r.noteId);
         const interact = interactionCount(r);
-        const engageRate = r.viewCount > 0 ? Math.round((interact / r.viewCount) * 1000) / 10 : 0;
-        const favRate = r.viewCount > 0 ? Math.round((r.favoriteCount / r.viewCount) * 1000) / 10 : 0;
+        const noteEngage = r.viewCount > 0 ? Math.round((interact / r.viewCount) * 1000) / 10 : 0;
+        const noteFav = r.viewCount > 0 ? Math.round((r.favoriteCount / r.viewCount) * 1000) / 10 : 0;
         const tag: NoteAnalysisItem["tag"] =
-          interact >= 200 || engageRate >= 8
-            ? "爆款黑马"
-            : r.viewCount >= 1000 && engageRate < 3
-              ? "高点击待完播"
-              : "长尾稳定";
+          interact >= 200 || noteEngage >= 8
+            ? "高互动"
+            : noteFav >= 2.5
+              ? "高收藏"
+              : "稳定长尾";
 
         return {
           id: r.noteId,
           title: n?.selectedTitle ?? "已同步笔记",
           publishedAt: new Date(r.recordedAt).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" }),
           exposure: r.viewCount,
-          clickRate: Math.min(35, Math.max(4, Math.round((engageRate * 1.6 + 6) * 10) / 10)),
-          completionRate: Math.min(85, Math.max(18, Math.round((favRate * 3.5 + 28) * 10) / 10)),
+          engageRate: noteEngage,
+          favRate: noteFav,
           interactCount: interact,
           likeCount: r.likeCount,
           favCount: r.favoriteCount,
@@ -256,34 +229,90 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
           aiAnalysis: {
             strength:
               interact > 0
-                ? `已累计获得 ${r.likeCount} 点赞、${r.favoriteCount} 收藏、${r.commentCount} 评论，互动率约 ${engageRate}%。`
-                : "笔记已成功同步进入追踪大盘，等待自然推荐流量进一步放量。",
+                ? `已累计 ${r.likeCount} 点赞、${r.favoriteCount} 收藏、${r.commentCount} 评论，互动率 ${noteEngage}%。`
+                : "已同步进入追踪大盘，等待自然推荐流量积累。",
             bottleneck:
-              engageRate < 3
-                ? "当前互动转化率偏低，读者看完后点赞/收藏动作不足。"
-                : "基础互动稳健，可继续优化评论区置顶钩子与主页引导。",
+              noteEngage < 3
+                ? "当前互动转化偏低，读者看完后点赞或收藏意愿不足。"
+                : "互动表现稳健，可继续优化评论区置顶引导与主页转化。",
             action:
-              engageRate < 3
-                ? "前往【运营工坊】使用「爆款标题」与「笔记写作」强化首屏钩子。"
-                : "前往【运营工坊】提炼当前高互动笔记结构，批量复刻下一轮选题。",
-            toolId: engageRate < 3 ? "titles" : "writer",
+              noteEngage < 3
+                ? "前往「爆款标题」与「笔记写作」强化首屏钩子。"
+                : "复用当前高互动结构，继续延伸同赛道系列选题。",
+            toolId: noteEngage < 3 ? "titles" : "writer",
           },
         };
       })
       .sort((a, b) => b.interactCount - a.interactCount);
 
+    const clampR = (val: number, cap: number) => Math.min(0.98, Math.max(0.18, val / cap));
+    const estimatedVisitors = Math.max(totalFollowers * 10, Math.round(totalViews * 0.03));
+
     return {
       hasReal: true,
       views: totalViews,
       followers: totalFollowers,
-      visitors: Math.max(totalFollowers * 12, Math.round(totalViews * 0.03)),
+      visitors: estimatedVisitors,
       published,
       interactions: totalInteractions,
-      exposureLabel: totalViews >= 10000 ? `${(totalViews / 10000).toFixed(1)} 万` : totalViews.toLocaleString(),
+      likes: totalLikes,
+      favorites: totalFavs,
+      comments: totalComments,
+      engageRate,
       viewsLabel: totalViews.toLocaleString(),
+      ratios: [
+        clampR(totalViews, 5000),
+        clampR(totalFollowers, 100),
+        clampR(estimatedVisitors, 400),
+        clampR(published, 10),
+        clampR(totalInteractions, 500),
+      ] as [number, number, number, number, number],
       notesList,
     };
-  }, [state.notes, state.records]);
+  }, [state.notes, state.records, period]);
+
+  const adviceMap = useMemo<Record<string, AdviceDetail>>(() => ({
+    view: {
+      title: "观看数提升建议",
+      metric: `${liveSummary.views.toLocaleString()} (${ratioToPctLabel(liveSummary.ratios[0])})`,
+      benchmark: "同类均值 ~800",
+      analysis: "曝光与观看主要由封面点击率和首屏留存决定。",
+      action: "前往「热点选题」挖掘近期高需求话题，强化前三行开篇钩子。",
+      toolId: "hotspot",
+    },
+    follower: {
+      title: "涨粉转化建议",
+      metric: `${liveSummary.followers.toLocaleString()} (${ratioToPctLabel(liveSummary.ratios[1])})`,
+      benchmark: "同类均值 25+",
+      analysis: "点赞后未关注，通常是因为人设记忆点或系列更新预期不明确。",
+      action: "前往「账号定位」明确人设与关注理由，并在文末加入系列预告。",
+      toolId: "positioning",
+    },
+    visitor: {
+      title: "主页访客提升建议",
+      metric: `${liveSummary.visitors.toLocaleString()} (${ratioToPctLabel(liveSummary.ratios[2])})`,
+      benchmark: "同类均值 220+",
+      analysis: "主页承接能力决定单篇爆款能否转化为长期关注。",
+      action: "梳理主页简介与置顶笔记，并在首评引导点击头像查看合集。",
+      toolId: "positioning",
+    },
+    publish: {
+      title: "发布节奏建议",
+      metric: `${liveSummary.published} 篇 (${ratioToPctLabel(liveSummary.ratios[3])})`,
+      benchmark: "同类均值 2~3 篇/周",
+      analysis: "稳定的周更节奏有助于系统持续识别账号垂直标签。",
+      action: "结合「笔记写作」与排期计划，优先锁定晚间高活跃时段发布。",
+      toolId: "writer",
+    },
+    interaction: {
+      title: "互动率提升建议",
+      metric: `${liveSummary.interactions.toLocaleString()} (${ratioToPctLabel(liveSummary.ratios[4])})`,
+      benchmark: "同类均值 ~60",
+      analysis: "点赞、收藏与评论比直接决定后续推荐流加权。",
+      action: "在正文结尾加入轻提问或实用清单，提升收藏与评论意愿。",
+      toolId: "writer",
+    },
+  }), [liveSummary]);
 
   // 单篇内容分析状态
   const [selectedNoteId, setSelectedNoteId] = useState<string>("");
@@ -295,8 +324,8 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
     const cx = 160;
     const cy = 150;
     const r = 95;
-    const myRatios = [0.95, 0.28, 0.32, 0.95, 0.88];
-    const peerRatios = [0.45, 0.55, 0.50, 0.40, 0.42];
+    const myRatios = liveSummary.ratios;
+    const peerRatios = [0.45, 0.55, 0.5, 0.4, 0.42];
 
     const getPoints = (ratios: number[]) =>
       ratios
@@ -326,24 +355,52 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
         getPoints([level, level, level, level, level]),
       ),
     };
-  }, []);
+  }, [liveSummary.ratios]);
 
-  // 面积折线图平滑贝塞尔曲线
+  // 面积折线图平滑贝塞尔曲线（随近7日/近30日及真实数据联动）
   const trendSvg = useMemo(() => {
     const w = 840;
     const h = 210;
-    const padL = 45;
+    const padL = 48;
     const padR = 20;
     const padT = 20;
     const padB = 35;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
-    const maxVal = 7000;
+    const dayCount = period === "7d" ? 7 : 30;
 
-    const points = TREND_VALUES.map((val, i) => {
-      const x = padL + (i / (TREND_VALUES.length - 1)) * plotW;
-      const y = padT + (1 - val / maxVal) * plotH;
-      return { x, y, val, date: DAYS_30[i] };
+    let series: { date: string; val: number }[];
+    if (liveSummary.hasReal) {
+      const bucket = new Map<string, number>();
+      const today = new Date();
+      for (let i = dayCount - 1; i >= 0; i--) {
+        const d = new Date(today.getTime() - i * 86400_000);
+        const key = `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+        bucket.set(key, 0);
+      }
+      for (const item of state.records) {
+        const d = new Date(item.recordedAt);
+        const key = `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+        if (bucket.has(key)) {
+          bucket.set(key, (bucket.get(key) ?? 0) + item.viewCount);
+        }
+      }
+      series = [...bucket.entries()].map(([date, val]) => ({ date, val }));
+    } else {
+      series = DAYS_30.slice(-dayCount).map((date, idx) => ({
+        date,
+        val: TREND_VALUES.slice(-dayCount)[idx],
+      }));
+    }
+
+    const peak = Math.max(...series.map((s) => s.val), 100);
+    const maxVal = Math.max(100, Math.ceil(peak / 500) * 500);
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(maxVal * t));
+
+    const points = series.map((s, i) => {
+      const x = padL + (series.length > 1 ? (i / (series.length - 1)) * plotW : plotW / 2);
+      const y = padT + (1 - s.val / maxVal) * plotH;
+      return { x, y, val: s.val, date: s.date };
     });
 
     let pathD = `M ${points[0].x} ${points[0].y}`;
@@ -359,8 +416,33 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
 
     const areaD = `${pathD} L ${points[points.length - 1].x} ${padT + plotH} L ${points[0].x} ${padT + plotH} Z`;
 
-    return { w, h, padL, padR, padT, plotW, plotH, points, pathD, areaD };
-  }, []);
+    return { w, h, padL, padR, padT, plotW, plotH, maxVal, ticks, points, pathD, areaD };
+  }, [period, liveSummary.hasReal, state.records]);
+
+  const exportNotesCsv = () => {
+    const header = ["笔记标题", "发布/同步时间", "观看数", "互动率(%)", "收藏率(%)", "互动总数", "点赞", "收藏", "评论", "分享"];
+    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const rows = liveSummary.notesList.map((n) => [
+      n.title,
+      n.publishedAt,
+      n.exposure,
+      n.engageRate,
+      n.favRate,
+      n.interactCount,
+      n.likeCount,
+      n.favCount,
+      n.commentCount,
+      n.shareCount,
+    ]);
+    const csv = `\uFEFF${[header, ...rows].map((r) => r.map(esc).join(",")).join("\n")}`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `rednote-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="creator-dash-root" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -407,8 +489,8 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 >
                   <HelpCircle size={15} />
                 </span>
-                <span className="muted" style={{ fontSize: 13, marginLeft: 6 }}>
-                  {liveSummary.hasReal ? "已接入真实同步/复盘数据" : "示例基准大盘（连接小红书或补录后自动切换）"}
+                <span className="muted" style={{ fontSize: 12.5, marginLeft: 6 }}>
+                  {liveSummary.hasReal ? "已接入同步与复盘数据" : "示例大盘（同步后切换为真实数据）"}
                 </span>
               </div>
               <div className="row" style={{ alignItems: "center", gap: 14, fontSize: 12 }}>
@@ -418,12 +500,12 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 </span>
                 <span className="row" style={{ alignItems: "center", gap: 5 }}>
                   <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ff4b6e" }} />
-                  同类创作者数据
+                  同类参考
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-2" style={{ gridTemplateColumns: "1.15fr 1fr", gap: 20, alignItems: "center" }}>
+            <div className="grid xhs-diag-grid" style={{ gap: 20, alignItems: "center" }}>
               {/* 左侧：五维雷达图 */}
               <div style={{ position: "relative", width: "100%", height: 320, display: "grid", placeItems: "center" }}>
                 <svg viewBox="0 0 320 300" style={{ width: "100%", maxWidth: 360, overflow: "visible" }}>
@@ -488,51 +570,48 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <div style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", textAlign: "center" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
                     观看数 <strong>{liveSummary.views.toLocaleString()}</strong>
-                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>超过99%同类</div>
+                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[0])}</div>
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", top: "28%", right: "2%", textAlign: "left" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
                     涨粉数 <strong>{liveSummary.followers}</strong>
-                    <div style={{ color: "#ef4444", fontSize: 10 }}>超过20%同类</div>
+                    <div style={{ color: liveSummary.ratios[1] < 0.4 ? "#ef4444" : "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[1])}</div>
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", bottom: "4%", right: "8%", textAlign: "left" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
                     主页访客数 <strong>{liveSummary.visitors}</strong>
-                    <div style={{ color: "#ef4444", fontSize: 10 }}>超过23%同类</div>
+                    <div style={{ color: liveSummary.ratios[2] < 0.4 ? "#ef4444" : "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[2])}</div>
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", bottom: "4%", left: "8%", textAlign: "right" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
                     发布数 <strong>{liveSummary.published}</strong>
-                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>超过99%同类</div>
+                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[3])}</div>
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", top: "28%", left: "2%", textAlign: "right" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
                     互动数 <strong>{liveSummary.interactions.toLocaleString()}</strong>
-                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>超过99%同类</div>
+                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[4])}</div>
                   </div>
                 </div>
               </div>
 
-              {/* 右侧：官方 5 维诊断明细与【提升建议】操作 */}
+              {/* 右侧：5 维诊断明细与提升建议 */}
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
                   <div>
                     <span className="strong">观看数：</span>
-                    <span className="muted">你的观看数为 </span>
                     <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.views.toLocaleString()}</span>
-                    <span className="muted">，超过 </span>
-                    <span className="strong" style={{ color: "#ff2442" }}>99%</span>
-                    <span className="muted"> 的同类创作者</span>
+                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[0])}）</span>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(ADVICE_MAP.view)}>
+                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.view)}>
                     提升建议
                   </button>
                 </div>
@@ -540,27 +619,21 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
                   <div>
                     <span className="strong">涨粉数：</span>
-                    <span className="muted">你的涨粉数为 </span>
                     <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.followers}</span>
-                    <span className="muted">，超过 </span>
-                    <span className="strong" style={{ color: "#ff2442" }}>20%</span>
-                    <span className="muted"> 的同类创作者</span>
+                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[1])}）</span>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(ADVICE_MAP.follower)}>
+                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.follower)}>
                     提升建议
                   </button>
                 </div>
 
                 <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
                   <div>
-                    <span className="strong">主页访客数：</span>
-                    <span className="muted">你的主页访客数为 </span>
+                    <span className="strong">主页访客（估算）：</span>
                     <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.visitors}</span>
-                    <span className="muted">，超过 </span>
-                    <span className="strong" style={{ color: "#ff2442" }}>23%</span>
-                    <span className="muted"> 的同类创作者</span>
+                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[2])}）</span>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(ADVICE_MAP.visitor)}>
+                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.visitor)}>
                     提升建议
                   </button>
                 </div>
@@ -568,13 +641,10 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
                   <div>
                     <span className="strong">发布数：</span>
-                    <span className="muted">你的发布数为 </span>
                     <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.published}</span>
-                    <span className="muted">，超过 </span>
-                    <span className="strong" style={{ color: "#ff2442" }}>99%</span>
-                    <span className="muted"> 的同类创作者</span>
+                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[3])}）</span>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(ADVICE_MAP.publish)}>
+                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.publish)}>
                     提升建议
                   </button>
                 </div>
@@ -582,13 +652,10 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
                   <div>
                     <span className="strong">互动数：</span>
-                    <span className="muted">你的互动数为 </span>
                     <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.interactions.toLocaleString()}</span>
-                    <span className="muted">，超过 </span>
-                    <span className="strong" style={{ color: "#ff2442" }}>99%</span>
-                    <span className="muted"> 的同类创作者</span>
+                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[4])}）</span>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(ADVICE_MAP.interaction)}>
+                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.interaction)}>
                     提升建议
                   </button>
                 </div>
@@ -596,16 +663,14 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
             </div>
           </div>
 
-          {/* 2. 数据总览（6维指标卡与30日平滑面积曲线） */}
+          {/* 2. 数据总览（6维核心指标与平滑面积曲线） */}
           <div className="card card-pad" style={{ borderRadius: 14 }}>
-            <div className="row-between mb14" style={{ alignItems: "center" }}>
-              <div className="row" style={{ alignItems: "center", gap: 10 }}>
-                <button className={`btn btn-sm ${mainTab === "note" ? "btn-primary" : "btn-ghost"}`} onClick={() => setMainTab("note")}>
-                  笔记数据
-                </button>
-                <button className={`btn btn-sm ${mainTab === "live" ? "btn-primary" : "btn-ghost"}`} onClick={() => setMainTab("live")}>
-                  直播数据
-                </button>
+            <div className="row-between mb14" style={{ alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <div className="row" style={{ alignItems: "center", gap: 8 }}>
+                <span className="strong" style={{ fontSize: 15 }}>笔记数据总览</span>
+                <span className="badge badge-subtle" style={{ fontSize: 11 }}>
+                  {liveSummary.hasReal ? "真实统计" : "示例"}
+                </span>
               </div>
               <div className="row" style={{ alignItems: "center", gap: 10 }}>
                 <div className="row" style={{ background: "var(--surface-2)", padding: 2, borderRadius: 8, border: "1px solid var(--border)" }}>
@@ -616,7 +681,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                     近30日
                   </button>
                 </div>
-                <button className="btn btn-sm btn-secondary" title="导出 Excel/CSV 格式报表">
+                <button className="btn btn-sm btn-secondary" title="导出 CSV 报表" onClick={exportNotesCsv}>
                   <Download size={13} />
                   导出数据
                 </button>
@@ -625,43 +690,43 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
 
             <div className="grid grid-6 mt12 mb16" style={{ gap: 10 }}>
               <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>曝光数</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.exposureLabel}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>环比 <strong>-</strong></div>
-              </div>
-
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
                 <div className="muted" style={{ fontSize: 12 }}>观看数</div>
                 <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.viewsLabel}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>环比 <strong>-</strong></div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>{period === "7d" ? "近 7 日" : "近 30 日"}</div>
               </div>
 
               <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>封面点击率</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>13.1 <span style={{ fontSize: 13, fontWeight: 500 }}>%</span></div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>环比 <strong>-</strong></div>
+                <div className="muted" style={{ fontSize: 12 }}>总互动数</div>
+                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.interactions.toLocaleString()}</div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>赞 + 藏 + 评 + 享</div>
               </div>
 
               <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>平均观看时长</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>23 <span style={{ fontSize: 13, fontWeight: 500 }}>秒</span></div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>环比 <strong>-</strong></div>
+                <div className="muted" style={{ fontSize: 12 }}>点赞数</div>
+                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.likes.toLocaleString()}</div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>已统计笔记</div>
               </div>
 
               <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>观看总时长</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>19.8 <span style={{ fontSize: 13, fontWeight: 500 }}>小时</span></div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>环比 <strong>-</strong></div>
+                <div className="muted" style={{ fontSize: 12 }}>收藏数</div>
+                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.favorites.toLocaleString()}</div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>干货留存</div>
               </div>
 
               <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>视频完播率</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>0 <span style={{ fontSize: 13, fontWeight: 500 }}>%</span></div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>环比 <strong>-</strong></div>
+                <div className="muted" style={{ fontSize: 12 }}>评论数</div>
+                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.comments.toLocaleString()}</div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>互动交流</div>
+              </div>
+
+              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                <div className="muted" style={{ fontSize: 12 }}>综合互动率</div>
+                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.engageRate} <span style={{ fontSize: 13, fontWeight: 500 }}>%</span></div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>互动 / 观看</div>
               </div>
             </div>
 
-            {/* 30 日贝塞尔平滑面积折线图 */}
+            {/* 贝塞尔平滑面积折线图 */}
             <div style={{ position: "relative", width: "100%", height: 210, overflowX: "auto" }}>
               <svg viewBox={`0 0 ${trendSvg.w} ${trendSvg.h}`} style={{ width: "100%", height: 210, overflow: "visible" }}>
                 <defs>
@@ -672,8 +737,8 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                   </linearGradient>
                 </defs>
 
-                {[0, 1000, 2000, 3000, 4000, 5000, 6000, 7000].map((v) => {
-                  const y = trendSvg.padT + (1 - v / 7000) * trendSvg.plotH;
+                {trendSvg.ticks.map((v) => {
+                  const y = trendSvg.padT + (1 - v / trendSvg.maxVal) * trendSvg.plotH;
                   return (
                     <g key={v}>
                       <line x1={trendSvg.padL} y1={y} x2={trendSvg.w - trendSvg.padR} y2={y} stroke="var(--border)" strokeWidth="0.8" strokeDasharray="2,2" />
@@ -744,7 +809,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <h2 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>
                   观看来源
                 </h2>
-                <span className="muted" style={{ fontSize: 12 }}>统计周期 09-25 至 10-24</span>
+                <span className="muted" style={{ fontSize: 12 }}>行业参考分布</span>
               </div>
 
               <div className="row" style={{ alignItems: "center", justifyContent: "space-around", minHeight: 180 }}>
@@ -787,7 +852,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <h2 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>
                   观看时段
                 </h2>
-                <span className="muted" style={{ fontSize: 12 }}>统计周期 09-25 至 10-24</span>
+                <span className="muted" style={{ fontSize: 12 }}>行业参考分布</span>
               </div>
 
               <div style={{ width: "100%", height: 180 }}>
@@ -832,15 +897,15 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
           ======================================================== */}
       {currentTab === "content" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {/* 单篇笔记关键漏斗分析 */}
+          {/* 单篇笔记数据诊断 */}
           <div className="card card-pad" style={{ borderRadius: 14 }}>
             <div className="row-between mb12" style={{ alignItems: "center" }}>
               <div>
                 <h2 className="card-title mb0" style={{ fontSize: 16, fontWeight: 700 }}>
-                  单篇内容全链路转化漏斗
+                  单篇内容分析
                 </h2>
                 <span className="muted" style={{ fontSize: 12.5 }}>
-                  当前诊断：<strong style={{ color: "var(--text)" }}>{activeNote.title}</strong>
+                  当前笔记：<strong style={{ color: "var(--text)" }}>{activeNote.title}</strong>
                 </span>
               </div>
               <span className="badge badge-blue">发布于 {activeNote.publishedAt}</span>
@@ -848,33 +913,33 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
 
             <div className="grid grid-4 mt12 mb16" style={{ gap: 12 }}>
               <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>1. 曝光展示量</div>
+                <div className="muted" style={{ fontSize: 12 }}>1. 观看 / 曝光数</div>
                 <div className="strong" style={{ fontSize: 22, marginTop: 4, color: "#3b82f6" }}>
                   {activeNote.exposure.toLocaleString()}
                 </div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>推荐流覆盖度高</div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>已统计播放/浏览</div>
               </div>
 
               <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>2. 封面点击率 (CTR)</div>
+                <div className="muted" style={{ fontSize: 12 }}>2. 综合互动率</div>
                 <div className="strong" style={{ fontSize: 22, marginTop: 4, color: "#ff2442" }}>
-                  {activeNote.clickRate} %
+                  {activeNote.engageRate} %
                 </div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>超过 92% 同类创作者</div>
+                <div className="muted mt4" style={{ fontSize: 11 }}>互动数 / 观看数</div>
               </div>
 
               <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>3. 5秒完播率</div>
-                <div className="strong" style={{ fontSize: 22, marginTop: 4, color: activeNote.completionRate > 40 ? "#10b981" : "#f59e0b" }}>
-                  {activeNote.completionRate} %
+                <div className="muted" style={{ fontSize: 12 }}>3. 收藏率</div>
+                <div className="strong" style={{ fontSize: 22, marginTop: 4, color: activeNote.favRate >= 2 ? "#10b981" : "#f59e0b" }}>
+                  {activeNote.favRate} %
                 </div>
                 <div className="muted mt4" style={{ fontSize: 11 }}>
-                  {activeNote.completionRate > 40 ? "阅读留存良好" : "正文前屏流失明显"}
+                  {activeNote.favRate >= 2 ? "干货留存良好" : "可增强结尾收藏引导"}
                 </div>
               </div>
 
               <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>4. CES 综合互动数</div>
+                <div className="muted" style={{ fontSize: 12 }}>4. 总互动数</div>
                 <div className="strong" style={{ fontSize: 22, marginTop: 4, color: "#8b5cf6" }}>
                   {activeNote.interactCount.toLocaleString()}
                 </div>
@@ -884,7 +949,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
               </div>
             </div>
 
-            {/* AI 算法深度归因卡片 */}
+            {/* 归因建议卡片 */}
             <div
               style={{
                 background: "rgba(37, 99, 235, 0.05)",
@@ -896,7 +961,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
               <div className="row-between" style={{ alignItems: "center" }}>
                 <div className="row" style={{ alignItems: "center", gap: 6 }}>
                   <Sparkles size={16} style={{ color: "#2563eb" }} />
-                  <span className="strong" style={{ fontSize: 14, color: "#2563eb" }}>AI 算法归因诊断报告</span>
+                  <span className="strong" style={{ fontSize: 14, color: "#2563eb" }}>单篇表现诊断</span>
                 </div>
                 <span className="badge" style={{ background: "#2563eb", color: "#fff", fontSize: 11 }}>
                   {activeNote.tag}
@@ -905,35 +970,34 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
 
               <div className="grid grid-3 mt12" style={{ gap: 14, fontSize: 13, lineHeight: 1.5 }}>
                 <div>
-                  <div className="strong" style={{ color: "#10b981", marginBottom: 4 }}>✅ 爆款吸睛点：</div>
+                  <div className="strong" style={{ color: "#10b981", marginBottom: 4 }}>表现亮点</div>
                   <div className="muted">{activeNote.aiAnalysis.strength}</div>
                 </div>
                 <div>
-                  <div className="strong" style={{ color: "#ef4444", marginBottom: 4 }}>⚠️ 转化卡点：</div>
+                  <div className="strong" style={{ color: "#ef4444", marginBottom: 4 }}>主要卡点</div>
                   <div className="muted">{activeNote.aiAnalysis.bottleneck}</div>
                 </div>
                 <div>
-                  <div className="strong" style={{ color: "#2563eb", marginBottom: 4 }}>🚀 破局建议：</div>
+                  <div className="strong" style={{ color: "#2563eb", marginBottom: 4 }}>优化建议</div>
                   <div className="muted">{activeNote.aiAnalysis.action}</div>
                 </div>
               </div>
 
-              <div className="row-between mt12" style={{ borderTop: "1px dashed rgba(37, 99, 235, 0.2)", paddingTop: 10 }}>
-                <span className="muted" style={{ fontSize: 12 }}>基于近 30 篇爆文与 CES 评分模型深度训练</span>
-                {onOpenTool && (
+              {onOpenTool && (
+                <div className="row-end mt12" style={{ borderTop: "1px dashed rgba(37, 99, 235, 0.2)", paddingTop: 10 }}>
                   <button className="btn btn-sm btn-primary" onClick={() => onOpenTool(activeNote.aiAnalysis.toolId)}>
                     <Sparkles size={13} />
-                    一键带入工坊重新迭代优化
+                    打开对应工坊优化
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
 
           {/* 笔记横向表现排行榜列表 */}
           <div className="card card-pad" style={{ borderRadius: 14 }}>
             <h3 className="card-title mb12" style={{ fontSize: 15, fontWeight: 700 }}>
-              全部发布笔记横向表现对比
+              笔记表现对比
             </h3>
             <div className="table-wrap">
               <table className="table">
@@ -941,9 +1005,9 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                   <tr>
                     <th>笔记标题</th>
                     <th>发布时间</th>
-                    <th>曝光量</th>
-                    <th>点击率 (CTR)</th>
-                    <th>完播率</th>
+                    <th>观看数</th>
+                    <th>互动率</th>
+                    <th>收藏率</th>
                     <th>互动数</th>
                     <th>诊断标签</th>
                     <th>操作</th>
@@ -966,16 +1030,16 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                         </td>
                         <td className="muted">{n.publishedAt}</td>
                         <td className="strong">{n.exposure.toLocaleString()}</td>
-                        <td style={{ color: n.clickRate > 12 ? "#ff2442" : "inherit", fontWeight: 600 }}>{n.clickRate}%</td>
-                        <td style={{ color: n.completionRate > 40 ? "#10b981" : "inherit", fontWeight: 600 }}>{n.completionRate}%</td>
+                        <td style={{ color: n.engageRate >= 6 ? "#ff2442" : "inherit", fontWeight: 600 }}>{n.engageRate}%</td>
+                        <td style={{ color: n.favRate >= 2 ? "#10b981" : "inherit", fontWeight: 600 }}>{n.favRate}%</td>
                         <td className="strong">{n.interactCount.toLocaleString()}</td>
                         <td>
                           <span
                             className="badge"
                             style={{
                               fontSize: 10.5,
-                              background: n.tag === "爆款黑马" ? "rgba(255, 36, 66, 0.1)" : "rgba(37, 99, 235, 0.1)",
-                              color: n.tag === "爆款黑马" ? "#ff2442" : "#2563eb",
+                              background: n.tag === "高互动" ? "rgba(255, 36, 66, 0.1)" : "rgba(37, 99, 235, 0.1)",
+                              color: n.tag === "高互动" ? "#ff2442" : "#2563eb",
                             }}
                           >
                             {n.tag}
@@ -983,7 +1047,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                         </td>
                         <td>
                           <button className="btn btn-xs btn-ghost" style={{ color: "#2563eb" }}>
-                            查看归因
+                            查看诊断
                           </button>
                         </td>
                       </tr>
@@ -997,10 +1061,13 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
       )}
 
       {/* ========================================================
-          子看板 3: 粉丝数据（粉丝画像、性别、年龄、地域城市分布）
+          子看板 3: 粉丝数据（粉丝画像参考）
           ======================================================== */}
       {currentTab === "audience" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className="muted" style={{ fontSize: 12 }}>
+            以下粉丝画像、年龄与地域分布为行业参考示例，实际粉丝结构以小红书创作服务平台后台为准。
+          </div>
           {/* 4 核心粉丝概览卡 */}
           <div className="grid grid-4" style={{ gap: 12 }}>
             <div className="card card-pad" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>

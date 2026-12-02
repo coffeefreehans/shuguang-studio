@@ -25,6 +25,7 @@ export function ReviewPage({
   onGenerate,
   presetNoteId,
   onNavigate,
+  onOpenTool,
   subTab,
   onSubTabChange,
 }: {
@@ -34,6 +35,7 @@ export function ReviewPage({
   /** 从发布中心「复盘」跳入时预选的笔记 id */
   presetNoteId?: string;
   onNavigate: (page: Page) => void;
+  onOpenTool?: (toolId: string) => void;
   subTab?: string;
   onSubTabChange?: (tab: CreatorDashboardSubTab) => void;
 }) {
@@ -109,14 +111,17 @@ export function ReviewPage({
         <div>
           <h1 className="page-title">数据看板</h1>
           <p className="page-desc">
-            账号全景概览与增长大盘 · 对标小红书官方创作服务平台，涵盖五维雷达诊断、30日趋势漏斗、流量来源与黄金时段。
+            账号全景概览与笔记表现追踪
           </p>
         </div>
       </div>
 
-      {/* 官方级创作者数据仪表盘（账号概览 / 内容分析 / 粉丝数据） */}
+      {/* 创作者数据仪表盘（账号概览 / 内容分析 / 粉丝数据） */}
       <CreatorDashboard
-        onOpenTool={(_toolId) => onNavigate("generate")}
+        onOpenTool={(toolId) => {
+          if (onOpenTool) onOpenTool(toolId);
+          else onNavigate("generate");
+        }}
         subTab={subTab as CreatorDashboardSubTab}
         onSubTabChange={onSubTabChange}
       />

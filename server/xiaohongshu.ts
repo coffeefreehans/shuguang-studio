@@ -177,6 +177,8 @@ const maximumItemsPerCategory = Math.min(
 let contextPromise: Promise<BrowserContext> | null = null;
 let activeUserContext: { userId: number; promise: Promise<BrowserContext> } | null = null;
 let operationQueue: Promise<void> = Promise.resolve();
+let statusCheckInFlight: Promise<XhsLoginStatus> | null = null;
+let lastStatusCache: { value: XhsLoginStatus; expiresAt: number } | null = null;
 
 /** 把页面上的“1.2万”等计数转换为整数。 */
 export function parseXhsCount(value: unknown): number {
@@ -555,38 +557,52 @@ export async function collectNoteComments(noteId: string): Promise<XhsComment[]>
   });
 }
 
-/** 检查持久化浏览器会话的登录状态。 */
+/** 检查持久化浏览器会话的登录状态（单飞去重 + 短缓存，防止反复刷新挤爆队列）。 */
 export async function getXhsLoginStatus(): Promise<XhsLoginStatus> {
-  try {
-    return await withCollectorPage(async (page) => {
-      if (!page.url().startsWith("https://www.xiaohongshu.com/")) {
-        await page.goto("https://www.xiaohongshu.com/explore", {
-          waitUntil: "domcontentloaded",
-        });
-        await page.waitForTimeout(1_000);
-      }
-      const restriction = await readSecurityRestriction(page);
-      if (restriction) {
-        return {
-          loggedIn: false,
-          browserReady: true,
-          message: `小红书安全限制：${restriction}`,
-        };
-      }
-      const loggedIn = await isLoggedInPage(page);
-      return {
-        loggedIn,
-        browserReady: true,
-        message: loggedIn ? "采集账号已登录" : "等待管理员扫码登录",
-      };
-    });
-  } catch (error) {
-    return {
-      loggedIn: false,
-      browserReady: false,
-      message: error instanceof Error ? error.message : "浏览器启动失败",
-    };
+  if (lastStatusCache && Date.now() < lastStatusCache.expiresAt) {
+    return lastStatusCache.value;
   }
+  if (statusCheckInFlight) {
+    return statusCheckInFlight;
+  }
+  statusCheckInFlight = (async (): Promise<XhsLoginStatus> => {
+    try {
+      const result = await withCollectorPage(async (page) => {
+        if (!page.url().startsWith("https://www.xiaohongshu.com/")) {
+          await page.goto("https://www.xiaohongshu.com/explore", {
+            waitUntil: "domcontentloaded",
+            timeout: 15_000,
+          });
+          await page.waitForTimeout(1_000);
+        }
+        const restriction = await readSecurityRestriction(page);
+        if (restriction) {
+          return {
+            loggedIn: false,
+            browserReady: true,
+            message: `小红书安全限制：${restriction}`,
+          };
+        }
+        const loggedIn = await isLoggedInPage(page);
+        return {
+          loggedIn,
+          browserReady: true,
+          message: loggedIn ? "采集账号已登录" : "等待管理员扫码登录",
+        };
+      });
+      lastStatusCache = { value: result, expiresAt: Date.now() + 2_000 };
+      return result;
+    } catch (error) {
+      return {
+        loggedIn: false,
+        browserReady: false,
+        message: error instanceof Error ? error.message : "浏览器启动失败",
+      };
+    } finally {
+      statusCheckInFlight = null;
+    }
+  })();
+  return statusCheckInFlight;
 }
 
 /** 尝试在搜索页应用“最多点赞”筛选。筛选结构变化时仍返回当前结果。 */

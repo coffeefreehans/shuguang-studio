@@ -227,15 +227,15 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
           }}
         >
           <div className="row-between wrap" style={{ gap: 8 }}>
-            <span className="strong">平台官方托管大模型（小红书专属创作引擎）</span>
+            <span className="strong">平台托管 AI 引擎</span>
             <span className="badge badge-green">当前生效</span>
           </div>
           <div className="muted mt8" style={{ fontSize: 13 }}>
-            全站统一由平台官方高性能大模型驱动，针对小红书爆款网感、爆款标题与情绪钩子深度自研对齐，开箱即用、无需自行配置 Key。
+            统一由平台内置模型提供服务，开箱即用。
           </div>
           {state.plan === "free" && (
             <div className="mt8" style={{ fontSize: 12, color: "var(--primary)" }}>
-              💡 免费试用包含 100 算力积分，升级 Pro 套餐后每月享有 1,000 积分与独占高并发加速通道。
+              免费版含 100 积分；升级 Pro 后每月享 1,000 积分。
             </div>
           )}
         </div>

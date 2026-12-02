@@ -86,7 +86,7 @@ export function Dashboard({
             {greeting}，{profile.accountName || "创作者"}
           </h1>
           <p className="dashboard-hero-desc">
-            赛道聚焦「<strong className="text-highlight">{profile.contentTrack}</strong>」· 目标人群「{profile.targetAudience || "精准目标受众"}」—— 涵盖起号定位、爆文生成到自动发布与复盘全链路闭环。
+            当前赛道：<strong className="text-highlight">{profile.contentTrack}</strong> · 受众：{profile.targetAudience || "精准用户"}
           </p>
         </div>
         <div className="dashboard-hero-actions">
@@ -183,7 +183,7 @@ export function Dashboard({
               <div className="schedule-empty-banner mt14">
                 <div className="schedule-empty-text">
                   <Calendar size={18} className="schedule-empty-icon" aria-hidden />
-                  <span>今天暂无定时排期任务，去工作台为近期选题安排发布时间吧。</span>
+                  <span>今日暂无排期任务</span>
                 </div>
                 <button
                   className="btn btn-sm"
@@ -370,7 +370,7 @@ export function Dashboard({
             </div>
             <h3 className="pro-feature-title">解锁 AI 批量创作与深度复盘</h3>
             <p className="pro-feature-desc">
-              专享官方大模型高并发算力通道，支持一键批量生成选题成稿、作品全景数据复盘与改写建议。
+              解锁更高并发额度与批量成稿、全盘数据复盘能力。
             </p>
             <button className="btn btn-sm btn-primary mt10" onClick={onUpgrade}>
               查看套餐特权

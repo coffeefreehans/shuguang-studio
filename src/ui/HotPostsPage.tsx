@@ -261,7 +261,7 @@ export function HotPostsPage({
         <div>
           <h1 className="page-title">热门排行榜</h1>
           <p className="page-desc">
-            {ranking?.sourceLabel || "小红书公开页面 · 本站监测样本"} —— 查看行业爆款并一键 AI 提炼为案例骨架。
+            {ranking?.sourceLabel || "热门公开样本"} · 快速拆解标题与正文骨架
           </p>
         </div>
         <button className="btn" onClick={loadRanking} disabled={loading}>
@@ -324,12 +324,11 @@ export function HotPostsPage({
             >
               <Sparkles size={16} aria-hidden />
             </span>
-            粘贴小红书笔记一键 AI 拆解
+            粘贴笔记链接或文案，一键拆解
           </h2>
-          <span className="badge badge-green">副轨直通 · 快速提炼</span>
         </div>
         <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
-          输入任意爆款标题、文案或核心观点，AI 自动提炼黄金 3 秒开头钩子、正文段落骨架与爆款原因并沉淀入库。
+          自动提炼开头钩子、段落骨架并保存到对标库。
         </p>
         <div className="row wrap mt12" style={{ gap: 8 }}>
           <input
