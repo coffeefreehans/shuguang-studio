@@ -150,7 +150,7 @@ export function InspirationPage({ notify, onSelectInspirationForGenerate }: Insp
         <div>
           <h1 className="page-title">笔记灵感</h1>
           <p className="page-desc">
-            精选平台热度选题，一键带入运营工坊成稿。
+            精选平台热度选题，一键带入工坊矩阵成稿。
           </p>
         </div>
       </div>
@@ -253,7 +253,7 @@ export function InspirationPage({ notify, onSelectInspirationForGenerate }: Insp
                   <div
                     key={i}
                     onClick={() => {
-                      notify(`已选中灵感标题：「${title}」，正在带入 AI 运营工坊...`);
+                      notify(`已选中灵感标题：「${title}」，正在带入工坊矩阵...`);
                       onSelectInspirationForGenerate(item, title);
                     }}
                     style={{

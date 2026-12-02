@@ -83,14 +83,16 @@ export function AIStudioPage({
     preset: toolPreset,
   };
 
+  const activeMeta = activeTool ? getToolMeta(activeTool) : null;
+
   return (
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">运营工坊</h1>
+          <h1 className="page-title">{activeMeta ? activeMeta.name : "工坊矩阵"}</h1>
           <p className="page-desc">
-            {activeTool
-              ? `${getToolMeta(activeTool).name} · ${getToolMeta(activeTool).tagline}`
+            {activeMeta
+              ? activeMeta.tagline
               : `${profile.accountName} · ${profile.contentTrack}`}
           </p>
         </div>

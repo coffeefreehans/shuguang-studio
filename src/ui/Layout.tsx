@@ -53,7 +53,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "核心矩阵",
     items: [
       { page: "dashboard", label: "首页", icon: LayoutDashboard },
-      { page: "generate", label: "运营工坊", icon: Sparkles },
+      { page: "generate", label: "工坊矩阵", icon: Sparkles },
     ],
   },
   {

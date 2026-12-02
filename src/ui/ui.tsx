@@ -24,7 +24,7 @@ export interface PageMeta {
 
 export const PAGE_TITLES: Record<Page, string> = {
   dashboard: "首页",
-  generate: "运营工坊",
+  generate: "工坊矩阵",
   library: "内容库",
   ranking: "全网热榜监控",
   cases: "对标案例库",
