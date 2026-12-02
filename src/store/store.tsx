@@ -46,8 +46,9 @@ type Action =
       models: string[];
       defaultModel: string;
       canChooseModel: boolean;
+      quotaOverride?: number | null;
     }
-  | { type: "setGenerate"; count: number }
+  | { type: "setGenerate"; count: number; quotaOverride?: number | null }
   | { type: "incrementGenerate" }
   | { type: "addMonitor"; keyword: string }
   | { type: "removeMonitor"; keyword: string }
@@ -104,6 +105,7 @@ function initializer(): AppState {
     models: persisted?.models ?? [],
     defaultModel: persisted?.defaultModel ?? "",
     canChooseModel: persisted?.canChooseModel ?? false,
+    quotaOverride: persisted?.quotaOverride ?? null,
   };
 }
 
@@ -193,9 +195,18 @@ function reducer(state: AppState, action: Action): AppState {
         models: action.models,
         defaultModel: action.defaultModel,
         canChooseModel: action.canChooseModel,
+        ...(action.quotaOverride !== undefined
+          ? { quotaOverride: action.quotaOverride }
+          : {}),
       };
     case "setGenerate":
-      return { ...state, generateCount: action.count };
+      return {
+        ...state,
+        generateCount: action.count,
+        ...(action.quotaOverride !== undefined
+          ? { quotaOverride: action.quotaOverride }
+          : {}),
+      };
     case "incrementGenerate":
       return { ...state, generateCount: state.generateCount + 1 };
     case "addMonitor": {
@@ -306,6 +317,7 @@ function reducer(state: AppState, action: Action): AppState {
         models: [],
         defaultModel: "",
         canChooseModel: false,
+        quotaOverride: null,
       };
     }
   }

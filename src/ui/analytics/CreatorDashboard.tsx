@@ -4,6 +4,7 @@ import {
   Download,
   FileText,
   HelpCircle,
+  Link2,
   Sparkles,
   TrendingUp,
   Users,
@@ -11,29 +12,19 @@ import {
 } from "lucide-react";
 import { useStore } from "../../store/store";
 import { interactionCount } from "../../domain/metrics";
+import { EmptyState } from "../ui";
 
 export type CreatorDashboardSubTab = "overview" | "content" | "audience";
 
 interface CreatorDashboardProps {
   onOpenTool?: (toolId: string) => void;
+  onConnectAccount?: () => void;
+  syncStatus?: "checking" | "connected" | "disconnected";
   subTab?: CreatorDashboardSubTab;
   onSubTabChange?: (tab: CreatorDashboardSubTab) => void;
 }
 
-// 模拟近 30 日趋势样本数据（当真实数据较少或刚起步时提供高保真对标基准）
-const DAYS_30 = [
-  "09.25", "09.26", "09.27", "09.28", "09.29", "09.30", "10.01", "10.02", "10.03", "10.04",
-  "10.05", "10.06", "10.07", "10.08", "10.09", "10.10", "10.11", "10.12", "10.13", "10.14",
-  "10.15", "10.16", "10.17", "10.18", "10.19", "10.20", "10.21", "10.22", "10.23", "10.24",
-];
-
-const TREND_VALUES = [
-  120, 150, 110, 130, 180, 210, 250, 190, 230, 680,
-  1820, 950, 540, 480, 430, 1680, 750, 320, 290, 310,
-  340, 360, 350, 780, 1950, 2600, 3100, 4600, 4750, 6280,
-];
-
-// 24小时观看时段柱状数据
+// 24小时观看时段柱状参考分布（仅在已接入真实数据后作行业基准展示）
 const HOURLY_STATS = [
   { hour: "00:00", val: 120 }, { hour: "01:00", val: 55 }, { hour: "02:00", val: 32 },
   { hour: "03:00", val: 18 }, { hour: "04:00", val: 12 }, { hour: "05:00", val: 24 },
@@ -80,73 +71,17 @@ interface NoteAnalysisItem {
   };
 }
 
-const SAMPLE_NOTES_ANALYSIS: NoteAnalysisItem[] = [
-  {
-    id: "note-1",
-    title: "示例：微胖梨形身材必看！这套胶囊衣橱谁穿谁显瘦5斤",
-    publishedAt: "10-22 19:45",
-    exposure: 42600,
-    engageRate: 7.3,
-    favRate: 2.3,
-    interactCount: 3120,
-    likeCount: 1820,
-    favCount: 980,
-    commentCount: 240,
-    shareCount: 80,
-    tag: "高互动",
-    aiAnalysis: {
-      strength: "首图采用了「真实上身前后对比」与醒目大字，吸引点击与点赞互动。",
-      bottleneck: "正文第 3 张图为纯单品陈列，收藏转化略有回落。",
-      action: "建议在第 3 图补充尺码对比或搭配公式，提升收藏率。",
-      toolId: "writer",
-    },
-  },
-  {
-    id: "note-2",
-    title: "示例：劝退！别再盲目买秋季风衣了，看懂这3个版型少花冤枉钱",
-    publishedAt: "10-18 20:10",
-    exposure: 28900,
-    engageRate: 5.0,
-    favRate: 1.6,
-    interactCount: 1450,
-    likeCount: 810,
-    favCount: 460,
-    commentCount: 130,
-    shareCount: 50,
-    tag: "稳定长尾",
-    aiAnalysis: {
-      strength: "「劝退避坑」标题点击动机强，初始曝光表现较好。",
-      bottleneck: "正文开头偏参数罗列，前 3 秒缺少场景共鸣。",
-      action: "可在正文第 2 句补充真实穿搭场景，再引导评论互动。",
-      toolId: "writer",
-    },
-  },
-  {
-    id: "note-3",
-    title: "示例：平价护肤清单！百元以内成分党回购推荐",
-    publishedAt: "10-14 21:05",
-    exposure: 19800,
-    engageRate: 8.5,
-    favRate: 3.1,
-    interactCount: 1680,
-    likeCount: 920,
-    favCount: 610,
-    commentCount: 110,
-    shareCount: 40,
-    tag: "高收藏",
-    aiAnalysis: {
-      strength: "内容清单结构清晰，读者收藏意愿高，适合持续承接搜索流量。",
-      bottleneck: "封面主标题字号偏小，公域滑过时识别度不足。",
-      action: "前往封面排版放大核心关键词，提高首屏点击效率。",
-      toolId: "layout",
-    },
-  },
-];
-
-export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChange }: CreatorDashboardProps) {
+export function CreatorDashboard({
+  onOpenTool,
+  onConnectAccount,
+  syncStatus = "disconnected",
+  subTab = "overview",
+  onSubTabChange,
+}: CreatorDashboardProps) {
   const { state } = useStore();
   const [internalTab, setInternalTab] = useState<CreatorDashboardSubTab>(subTab);
   const currentTab = subTab || internalTab;
+  const isConnected = syncStatus === "connected";
 
   const handleTabChange = (t: CreatorDashboardSubTab) => {
     setInternalTab(t);
@@ -173,18 +108,18 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
     if (items.length === 0) {
       return {
         hasReal: false,
-        views: 2977,
-        followers: 4,
-        visitors: 94,
-        published: 4,
-        interactions: 253,
-        likes: 162,
-        favorites: 68,
-        comments: 23,
-        engageRate: 8.5,
-        viewsLabel: "2,977",
-        ratios: [0.95, 0.28, 0.32, 0.95, 0.88] as [number, number, number, number, number],
-        notesList: SAMPLE_NOTES_ANALYSIS,
+        views: 0,
+        followers: 0,
+        visitors: 0,
+        published: 0,
+        interactions: 0,
+        likes: 0,
+        favorites: 0,
+        comments: 0,
+        engageRate: 0,
+        viewsLabel: "—",
+        ratios: [0, 0, 0, 0, 0] as [number, number, number, number, number],
+        notesList: [] as NoteAnalysisItem[],
       };
     }
 
@@ -357,7 +292,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
     };
   }, [liveSummary.ratios]);
 
-  // 面积折线图平滑贝塞尔曲线（随近7日/近30日及真实数据联动）
+  // 面积折线图平滑贝塞尔曲线（仅在有真实数据时绘制）
   const trendSvg = useMemo(() => {
     const w = 840;
     const h = 210;
@@ -369,29 +304,38 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
     const plotH = h - padT - padB;
     const dayCount = period === "7d" ? 7 : 30;
 
-    let series: { date: string; val: number }[];
-    if (liveSummary.hasReal) {
-      const bucket = new Map<string, number>();
-      const today = new Date();
-      for (let i = dayCount - 1; i >= 0; i--) {
-        const d = new Date(today.getTime() - i * 86400_000);
-        const key = `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
-        bucket.set(key, 0);
-      }
-      for (const item of state.records) {
-        const d = new Date(item.recordedAt);
-        const key = `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
-        if (bucket.has(key)) {
-          bucket.set(key, (bucket.get(key) ?? 0) + item.viewCount);
-        }
-      }
-      series = [...bucket.entries()].map(([date, val]) => ({ date, val }));
-    } else {
-      series = DAYS_30.slice(-dayCount).map((date, idx) => ({
-        date,
-        val: TREND_VALUES.slice(-dayCount)[idx],
-      }));
+    if (!liveSummary.hasReal) {
+      return {
+        w,
+        h,
+        padL,
+        padR,
+        padT,
+        plotW,
+        plotH,
+        maxVal: 100,
+        ticks: [0, 25, 50, 75, 100],
+        points: [] as { x: number; y: number; val: number; date: string }[],
+        pathD: "",
+        areaD: "",
+      };
     }
+
+    const bucket = new Map<string, number>();
+    const today = new Date();
+    for (let i = dayCount - 1; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 86400_000);
+      const key = `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+      bucket.set(key, 0);
+    }
+    for (const item of state.records) {
+      const d = new Date(item.recordedAt);
+      const key = `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+      if (bucket.has(key)) {
+        bucket.set(key, (bucket.get(key) ?? 0) + item.viewCount);
+      }
+    }
+    const series = [...bucket.entries()].map(([date, val]) => ({ date, val }));
 
     const peak = Math.max(...series.map((s) => s.val), 100);
     const maxVal = Math.max(100, Math.ceil(peak / 500) * 500);
@@ -478,7 +422,7 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
         <>
           {/* 1. 顶部：账号诊断（对标小红书官方创作者服务平台） */}
           <div className="card card-pad" style={{ borderRadius: 14 }}>
-            <div className="row-between" style={{ alignItems: "center", marginBottom: 12 }}>
+            <div className="row-between" style={{ alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
               <div className="row" style={{ alignItems: "center", gap: 6 }}>
                 <h2 className="card-title mb0" style={{ fontSize: 16, fontWeight: 700 }}>
                   账号诊断
@@ -489,34 +433,42 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 >
                   <HelpCircle size={15} />
                 </span>
-                <span className="muted" style={{ fontSize: 12.5, marginLeft: 6 }}>
-                  {liveSummary.hasReal ? "已接入同步与复盘数据" : "示例大盘（同步后切换为真实数据）"}
-                </span>
+                {liveSummary.hasReal ? (
+                  <span className="badge badge-green" style={{ fontSize: 11.5, marginLeft: 4 }}>
+                    已接入同步与复盘数据
+                  </span>
+                ) : (
+                  <span className="xhs-unsynced-pill">
+                    {isConnected ? "暂无笔记数据" : "未同步账号"}
+                  </span>
+                )}
               </div>
-              <div className="row" style={{ alignItems: "center", gap: 14, fontSize: 12 }}>
-                <span className="row" style={{ alignItems: "center", gap: 5 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#3b82f6" }} />
-                  你的数据
-                </span>
-                <span className="row" style={{ alignItems: "center", gap: 5 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ff4b6e" }} />
-                  同类参考
-                </span>
-              </div>
+              {liveSummary.hasReal && (
+                <div className="row" style={{ alignItems: "center", gap: 14, fontSize: 12 }}>
+                  <span className="row" style={{ alignItems: "center", gap: 5 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#3b82f6" }} />
+                    你的数据
+                  </span>
+                  <span className="row" style={{ alignItems: "center", gap: 5 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ff4b6e" }} />
+                    同类参考
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="grid xhs-diag-grid" style={{ gap: 20, alignItems: "center" }}>
               {/* 左侧：五维雷达图 */}
               <div style={{ position: "relative", width: "100%", height: 320, display: "grid", placeItems: "center" }}>
-                <svg viewBox="0 0 320 300" style={{ width: "100%", maxWidth: 360, overflow: "visible" }}>
+                <svg viewBox="0 0 320 300" style={{ width: "100%", maxWidth: 360, overflow: "visible", opacity: liveSummary.hasReal ? 1 : 0.65 }}>
                   {radarData.gridLevels.map((poly, idx) => (
                     <polygon
                       key={idx}
                       points={poly}
-                      fill={idx === 3 ? "rgba(255, 75, 110, 0.04)" : "none"}
+                      fill={liveSummary.hasReal && idx === 3 ? "rgba(255, 75, 110, 0.04)" : "none"}
                       stroke="var(--border)"
                       strokeWidth="1"
-                      strokeDasharray={idx < 3 ? "2,2" : undefined}
+                      strokeDasharray={idx < 3 || !liveSummary.hasReal ? "3,3" : undefined}
                     />
                   ))}
 
@@ -531,135 +483,180 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                         y2={end.y}
                         stroke="var(--border)"
                         strokeWidth="1"
+                        strokeDasharray={!liveSummary.hasReal ? "2,2" : undefined}
                       />
                     );
                   })}
 
-                  <polygon
-                    points={radarData.peerPoly}
-                    fill="rgba(255, 75, 110, 0.18)"
-                    stroke="#ff4b6e"
-                    strokeWidth="1.5"
-                    strokeDasharray="3,3"
-                  />
-
-                  <polygon
-                    points={radarData.myPoly}
-                    fill="rgba(59, 130, 246, 0.22)"
-                    stroke="#2563eb"
-                    strokeWidth="2.5"
-                  />
-
-                  {radarData.myPoly.split(" ").map((pt, i) => {
-                    const [px, py] = pt.split(",");
-                    return (
-                      <circle
-                        key={i}
-                        cx={px}
-                        cy={py}
-                        r="4"
-                        fill="#2563eb"
-                        stroke="#ffffff"
-                        strokeWidth="2"
+                  {liveSummary.hasReal && (
+                    <>
+                      <polygon
+                        points={radarData.peerPoly}
+                        fill="rgba(255, 75, 110, 0.18)"
+                        stroke="#ff4b6e"
+                        strokeWidth="1.5"
+                        strokeDasharray="3,3"
                       />
-                    );
-                  })}
+
+                      <polygon
+                        points={radarData.myPoly}
+                        fill="rgba(59, 130, 246, 0.22)"
+                        stroke="#2563eb"
+                        strokeWidth="2.5"
+                      />
+
+                      {radarData.myPoly.split(" ").map((pt, i) => {
+                        const [px, py] = pt.split(",");
+                        return (
+                          <circle
+                            key={i}
+                            cx={px}
+                            cy={py}
+                            r="4"
+                            fill="#2563eb"
+                            stroke="#ffffff"
+                            strokeWidth="2"
+                          />
+                        );
+                      })}
+                    </>
+                  )}
                 </svg>
+
+                {!liveSummary.hasReal && (
+                  <div className="xhs-radar-empty-overlay">
+                    <Link2 size={16} aria-hidden />
+                    <div className="strong" style={{ fontSize: 13 }}>
+                      {isConnected ? "暂无同步记录" : "尚未同步账号"}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      {isConnected ? "同步笔记后自动生成雷达" : "连接后生成五维诊断"}
+                    </div>
+                  </div>
+                )}
 
                 {/* 浮动标签卡片 */}
                 <div style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", textAlign: "center" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
-                    观看数 <strong>{liveSummary.views.toLocaleString()}</strong>
-                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[0])}</div>
+                    观看数 {liveSummary.hasReal ? <strong>{liveSummary.views.toLocaleString()}</strong> : <span className="muted">—</span>}
+                    {liveSummary.hasReal && <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[0])}</div>}
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", top: "28%", right: "2%", textAlign: "left" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
-                    涨粉数 <strong>{liveSummary.followers}</strong>
-                    <div style={{ color: liveSummary.ratios[1] < 0.4 ? "#ef4444" : "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[1])}</div>
+                    涨粉数 {liveSummary.hasReal ? <strong>{liveSummary.followers}</strong> : <span className="muted">—</span>}
+                    {liveSummary.hasReal && <div style={{ color: liveSummary.ratios[1] < 0.4 ? "#ef4444" : "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[1])}</div>}
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", bottom: "4%", right: "8%", textAlign: "left" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
-                    主页访客数 <strong>{liveSummary.visitors}</strong>
-                    <div style={{ color: liveSummary.ratios[2] < 0.4 ? "#ef4444" : "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[2])}</div>
+                    主页访客数 {liveSummary.hasReal ? <strong>{liveSummary.visitors}</strong> : <span className="muted">—</span>}
+                    {liveSummary.hasReal && <div style={{ color: liveSummary.ratios[2] < 0.4 ? "#ef4444" : "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[2])}</div>}
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", bottom: "4%", left: "8%", textAlign: "right" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
-                    发布数 <strong>{liveSummary.published}</strong>
-                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[3])}</div>
+                    发布数 {liveSummary.hasReal ? <strong>{liveSummary.published}</strong> : <span className="muted">—</span>}
+                    {liveSummary.hasReal && <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[3])}</div>}
                   </div>
                 </div>
 
                 <div style={{ position: "absolute", top: "28%", left: "2%", textAlign: "right" }}>
                   <div className="badge badge-subtle" style={{ fontSize: 11, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-xs)" }}>
-                    互动数 <strong>{liveSummary.interactions.toLocaleString()}</strong>
-                    <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[4])}</div>
+                    互动数 {liveSummary.hasReal ? <strong>{liveSummary.interactions.toLocaleString()}</strong> : <span className="muted">—</span>}
+                    {liveSummary.hasReal && <div style={{ color: "var(--text-3)", fontSize: 10 }}>{ratioToPctLabel(liveSummary.ratios[4])}</div>}
                   </div>
                 </div>
               </div>
 
               {/* 右侧：5 维诊断明细与提升建议 */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
-                  <div>
-                    <span className="strong">观看数：</span>
-                    <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.views.toLocaleString()}</span>
-                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[0])}）</span>
+              {liveSummary.hasReal ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
+                    <div>
+                      <span className="strong">观看数：</span>
+                      <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.views.toLocaleString()}</span>
+                      <span className="muted">（{ratioToPctLabel(liveSummary.ratios[0])}）</span>
+                    </div>
+                    <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.view)}>
+                      提升建议
+                    </button>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.view)}>
-                    提升建议
-                  </button>
-                </div>
 
-                <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
-                  <div>
-                    <span className="strong">涨粉数：</span>
-                    <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.followers}</span>
-                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[1])}）</span>
+                  <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
+                    <div>
+                      <span className="strong">涨粉数：</span>
+                      <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.followers}</span>
+                      <span className="muted">（{ratioToPctLabel(liveSummary.ratios[1])}）</span>
+                    </div>
+                    <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.follower)}>
+                      提升建议
+                    </button>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.follower)}>
-                    提升建议
-                  </button>
-                </div>
 
-                <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
-                  <div>
-                    <span className="strong">主页访客（估算）：</span>
-                    <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.visitors}</span>
-                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[2])}）</span>
+                  <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
+                    <div>
+                      <span className="strong">主页访客（估算）：</span>
+                      <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.visitors}</span>
+                      <span className="muted">（{ratioToPctLabel(liveSummary.ratios[2])}）</span>
+                    </div>
+                    <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.visitor)}>
+                      提升建议
+                    </button>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.visitor)}>
-                    提升建议
-                  </button>
-                </div>
 
-                <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
-                  <div>
-                    <span className="strong">发布数：</span>
-                    <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.published}</span>
-                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[3])}）</span>
+                  <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
+                    <div>
+                      <span className="strong">发布数：</span>
+                      <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.published}</span>
+                      <span className="muted">（{ratioToPctLabel(liveSummary.ratios[3])}）</span>
+                    </div>
+                    <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.publish)}>
+                      提升建议
+                    </button>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.publish)}>
-                    提升建议
-                  </button>
-                </div>
 
-                <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
-                  <div>
-                    <span className="strong">互动数：</span>
-                    <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.interactions.toLocaleString()}</span>
-                    <span className="muted">（{ratioToPctLabel(liveSummary.ratios[4])}）</span>
+                  <div className="xhs-diag-row row-between" style={{ alignItems: "center" }}>
+                    <div>
+                      <span className="strong">互动数：</span>
+                      <span className="strong" style={{ color: "#ff2442" }}>{liveSummary.interactions.toLocaleString()}</span>
+                      <span className="muted">（{ratioToPctLabel(liveSummary.ratios[4])}）</span>
+                    </div>
+                    <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.interaction)}>
+                      提升建议
+                    </button>
                   </div>
-                  <button className="btn btn-sm btn-ghost" style={{ color: "#2563eb", fontWeight: 600 }} onClick={() => setActiveAdvice(adviceMap.interaction)}>
-                    提升建议
-                  </button>
                 </div>
-              </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {["观看数", "涨粉数", "主页访客", "发布数", "互动数"].map((label) => (
+                    <div key={label} className="xhs-diag-row is-empty row-between" style={{ alignItems: "center" }}>
+                      <div>
+                        <span className="strong" style={{ color: "var(--text-2)" }}>{label}：</span>
+                        <span className="muted">—</span>
+                      </div>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {isConnected ? "暂无数据" : "待同步"}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="xhs-unsynced-callout">
+                    <span className="muted" style={{ fontSize: 12.5 }}>
+                      {isConnected
+                        ? "已连接账号但暂无同步记录，可在顶部点击「立即刷新同步」或下方手动补录。"
+                        : "连接小红书号后自动拉取真实数据，也可在页面最下方「手动补录」录入。"}
+                    </span>
+                    {!isConnected && onConnectAccount && (
+                      <button className="btn btn-sm btn-primary" style={{ flexShrink: 0 }} onClick={onConnectAccount}>
+                        去扫码连接
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -668,9 +665,13 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
             <div className="row-between mb14" style={{ alignItems: "center", flexWrap: "wrap", gap: 10 }}>
               <div className="row" style={{ alignItems: "center", gap: 8 }}>
                 <span className="strong" style={{ fontSize: 15 }}>笔记数据总览</span>
-                <span className="badge badge-subtle" style={{ fontSize: 11 }}>
-                  {liveSummary.hasReal ? "真实统计" : "示例"}
-                </span>
+                {liveSummary.hasReal ? (
+                  <span className="badge badge-green" style={{ fontSize: 11 }}>真实统计</span>
+                ) : (
+                  <span className="xhs-unsynced-pill" style={{ fontSize: 11 }}>
+                    {isConnected ? "暂无数据" : "未同步"}
+                  </span>
+                )}
               </div>
               <div className="row" style={{ alignItems: "center", gap: 10 }}>
                 <div className="row" style={{ background: "var(--surface-2)", padding: 2, borderRadius: 8, border: "1px solid var(--border)" }}>
@@ -681,7 +682,12 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                     近30日
                   </button>
                 </div>
-                <button className="btn btn-sm btn-secondary" title="导出 CSV 报表" onClick={exportNotesCsv}>
+                <button
+                  className="btn btn-sm btn-secondary"
+                  title={liveSummary.hasReal ? "导出 CSV 报表" : "暂无可导出的数据"}
+                  onClick={exportNotesCsv}
+                  disabled={!liveSummary.hasReal}
+                >
                   <Download size={13} />
                   导出数据
                 </button>
@@ -689,117 +695,120 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
             </div>
 
             <div className="grid grid-6 mt12 mb16" style={{ gap: 10 }}>
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>观看数</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.viewsLabel}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>{period === "7d" ? "近 7 日" : "近 30 日"}</div>
-              </div>
-
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>总互动数</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.interactions.toLocaleString()}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>赞 + 藏 + 评 + 享</div>
-              </div>
-
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>点赞数</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.likes.toLocaleString()}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>已统计笔记</div>
-              </div>
-
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>收藏数</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.favorites.toLocaleString()}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>干货留存</div>
-              </div>
-
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>评论数</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.comments.toLocaleString()}</div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>互动交流</div>
-              </div>
-
-              <div className="card card-pad" style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-                <div className="muted" style={{ fontSize: 12 }}>综合互动率</div>
-                <div className="strong" style={{ fontSize: 20, marginTop: 4 }}>{liveSummary.engageRate} <span style={{ fontSize: 13, fontWeight: 500 }}>%</span></div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>互动 / 观看</div>
-              </div>
-            </div>
-
-            {/* 贝塞尔平滑面积折线图 */}
-            <div style={{ position: "relative", width: "100%", height: 210, overflowX: "auto" }}>
-              <svg viewBox={`0 0 ${trendSvg.w} ${trendSvg.h}`} style={{ width: "100%", height: 210, overflow: "visible" }}>
-                <defs>
-                  <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.32" />
-                    <stop offset="65%" stopColor="#3b82f6" stopOpacity="0.08" />
-                    <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.00" />
-                  </linearGradient>
-                </defs>
-
-                {trendSvg.ticks.map((v) => {
-                  const y = trendSvg.padT + (1 - v / trendSvg.maxVal) * trendSvg.plotH;
-                  return (
-                    <g key={v}>
-                      <line x1={trendSvg.padL} y1={y} x2={trendSvg.w - trendSvg.padR} y2={y} stroke="var(--border)" strokeWidth="0.8" strokeDasharray="2,2" />
-                      <text x={trendSvg.padL - 8} y={y + 3.5} textAnchor="end" fontSize="10" fill="var(--text-3)">
-                        {v}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                <path d={trendSvg.areaD} fill="url(#areaGradient)" />
-                <path d={trendSvg.pathD} fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-
-                {trendSvg.points.map((pt, i) => (
-                  <circle
-                    key={i}
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={hoverIndex === i ? 5 : 2.5}
-                    fill={hoverIndex === i ? "#ff2442" : "#3b82f6"}
-                    stroke="#ffffff"
-                    strokeWidth="1.5"
-                    style={{ cursor: "pointer", transition: "r 0.15s ease" }}
-                    onMouseEnter={() => setHoverIndex(i)}
-                    onMouseLeave={() => setHoverIndex(null)}
-                  />
-                ))}
-
-                {trendSvg.points.map((pt, i) => {
-                  if (i % 2 !== 0 && i !== trendSvg.points.length - 1) return null;
-                  return (
-                    <text key={i} x={pt.x} y={trendSvg.h - 10} textAnchor="middle" fontSize="9.5" fill="var(--text-3)">
-                      {pt.date}
-                    </text>
-                  );
-                })}
-              </svg>
-
-              {hoverIndex !== null && (
+              {[
+                { label: "观看数", value: liveSummary.hasReal ? liveSummary.viewsLabel : "—", sub: period === "7d" ? "近 7 日" : "近 30 日" },
+                { label: "总互动数", value: liveSummary.hasReal ? liveSummary.interactions.toLocaleString() : "—", sub: "赞 + 藏 + 评 + 享" },
+                { label: "点赞数", value: liveSummary.hasReal ? liveSummary.likes.toLocaleString() : "—", sub: "已统计笔记" },
+                { label: "收藏数", value: liveSummary.hasReal ? liveSummary.favorites.toLocaleString() : "—", sub: "干货留存" },
+                { label: "评论数", value: liveSummary.hasReal ? liveSummary.comments.toLocaleString() : "—", sub: "互动交流" },
+                {
+                  label: "综合互动率",
+                  value: liveSummary.hasReal ? <>{liveSummary.engageRate} <span style={{ fontSize: 13, fontWeight: 500 }}>%</span></> : "—",
+                  sub: "互动 / 观看",
+                },
+              ].map((kpi) => (
                 <div
-                  style={{
-                    position: "absolute",
-                    left: `${(trendSvg.points[hoverIndex].x / trendSvg.w) * 100}%`,
-                    top: `${(trendSvg.points[hoverIndex].y / trendSvg.h) * 100}%`,
-                    transform: "translate(-50%, -120%)",
-                    background: "rgba(15, 23, 42, 0.92)",
-                    color: "#ffffff",
-                    padding: "4px 8px",
-                    borderRadius: 6,
-                    fontSize: 11,
-                    pointerEvents: "none",
-                    whiteSpace: "nowrap",
-                    boxShadow: "var(--shadow-md)",
-                    zIndex: 10,
-                  }}
+                  key={kpi.label}
+                  className={`card card-pad ${liveSummary.hasReal ? "" : "xhs-kpi-empty"}`}
+                  style={{ padding: "14px 12px", background: "var(--surface-2)", border: "1px solid var(--border)" }}
                 >
-                  <div style={{ fontWeight: 600 }}>{trendSvg.points[hoverIndex].date}</div>
-                  <div>观看数: <strong>{trendSvg.points[hoverIndex].val.toLocaleString()}</strong></div>
+                  <div className="muted" style={{ fontSize: 12 }}>{kpi.label}</div>
+                  <div className={`strong ${liveSummary.hasReal ? "" : "muted"}`} style={{ fontSize: 20, marginTop: 4 }}>
+                    {kpi.value}
+                  </div>
+                  <div className="muted mt4" style={{ fontSize: 11 }}>
+                    {liveSummary.hasReal ? kpi.sub : isConnected ? "暂无数据" : "待同步"}
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
+
+            {/* 贝塞尔平滑面积折线图 / 未同步空状态 */}
+            {liveSummary.hasReal ? (
+              <div style={{ position: "relative", width: "100%", height: 210, overflowX: "auto" }}>
+                <svg viewBox={`0 0 ${trendSvg.w} ${trendSvg.h}`} style={{ width: "100%", height: 210, overflow: "visible" }}>
+                  <defs>
+                    <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.32" />
+                      <stop offset="65%" stopColor="#3b82f6" stopOpacity="0.08" />
+                      <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.00" />
+                    </linearGradient>
+                  </defs>
+
+                  {trendSvg.ticks.map((v) => {
+                    const y = trendSvg.padT + (1 - v / trendSvg.maxVal) * trendSvg.plotH;
+                    return (
+                      <g key={v}>
+                        <line x1={trendSvg.padL} y1={y} x2={trendSvg.w - trendSvg.padR} y2={y} stroke="var(--border)" strokeWidth="0.8" strokeDasharray="2,2" />
+                        <text x={trendSvg.padL - 8} y={y + 3.5} textAnchor="end" fontSize="10" fill="var(--text-3)">
+                          {v}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  <path d={trendSvg.areaD} fill="url(#areaGradient)" />
+                  <path d={trendSvg.pathD} fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+
+                  {trendSvg.points.map((pt, i) => (
+                    <circle
+                      key={i}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={hoverIndex === i ? 5 : 2.5}
+                      fill={hoverIndex === i ? "#ff2442" : "#3b82f6"}
+                      stroke="#ffffff"
+                      strokeWidth="1.5"
+                      style={{ cursor: "pointer", transition: "r 0.15s ease" }}
+                      onMouseEnter={() => setHoverIndex(i)}
+                      onMouseLeave={() => setHoverIndex(null)}
+                    />
+                  ))}
+
+                  {trendSvg.points.map((pt, i) => {
+                    if (i % 2 !== 0 && i !== trendSvg.points.length - 1) return null;
+                    return (
+                      <text key={i} x={pt.x} y={trendSvg.h - 10} textAnchor="middle" fontSize="9.5" fill="var(--text-3)">
+                        {pt.date}
+                      </text>
+                    );
+                  })}
+                </svg>
+
+                {hoverIndex !== null && trendSvg.points[hoverIndex] && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: `${(trendSvg.points[hoverIndex].x / trendSvg.w) * 100}%`,
+                      top: `${(trendSvg.points[hoverIndex].y / trendSvg.h) * 100}%`,
+                      transform: "translate(-50%, -120%)",
+                      background: "rgba(15, 23, 42, 0.92)",
+                      color: "#ffffff",
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      fontSize: 11,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                      boxShadow: "var(--shadow-md)",
+                      zIndex: 10,
+                    }}
+                  >
+                    <div style={{ fontWeight: 600 }}>{trendSvg.points[hoverIndex].date}</div>
+                    <div>观看数: <strong>{trendSvg.points[hoverIndex].val.toLocaleString()}</strong></div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="xhs-chart-empty">
+                <TrendingUp size={24} style={{ color: "var(--border-strong)" }} aria-hidden />
+                <div className="strong" style={{ fontSize: 13.5 }}>
+                  {isConnected ? "暂无笔记趋势数据" : "未同步账号，暂无流量趋势"}
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  连接小红书创作者中心并同步笔记，或在下方「手动补录」后自动绘制近 {period === "7d" ? "7" : "30"} 日趋势曲线
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 3. 观看来源与时段 */}
@@ -809,42 +818,55 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <h2 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>
                   观看来源
                 </h2>
-                <span className="muted" style={{ fontSize: 12 }}>行业参考分布</span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {liveSummary.hasReal ? "行业参考分布" : "待同步"}
+                </span>
               </div>
 
-              <div className="row" style={{ alignItems: "center", justifyContent: "space-around", minHeight: 180 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
-                  <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 10, height: 10, background: "#ff2442", borderRadius: 2 }} />
-                    <span>首页推荐</span>
-                    <strong style={{ marginLeft: "auto" }}>75%</strong>
+              {liveSummary.hasReal ? (
+                <div className="row" style={{ alignItems: "center", justifyContent: "space-around", minHeight: 180 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
+                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, background: "#ff2442", borderRadius: 2 }} />
+                      <span>首页推荐</span>
+                      <strong style={{ marginLeft: "auto" }}>75%</strong>
+                    </div>
+                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, background: "#3b82f6", borderRadius: 2 }} />
+                      <span>搜索</span>
+                      <strong style={{ marginLeft: "auto" }}>14%</strong>
+                    </div>
+                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, background: "#10b981", borderRadius: 2 }} />
+                      <span>个人主页</span>
+                      <strong style={{ marginLeft: "auto" }}>2%</strong>
+                    </div>
+                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, background: "#f59e0b", borderRadius: 2 }} />
+                      <span>其他来源</span>
+                      <strong style={{ marginLeft: "auto" }}>9%</strong>
+                    </div>
                   </div>
-                  <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 10, height: 10, background: "#3b82f6", borderRadius: 2 }} />
-                    <span>搜索</span>
-                    <strong style={{ marginLeft: "auto" }}>14%</strong>
-                  </div>
-                  <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 10, height: 10, background: "#10b981", borderRadius: 2 }} />
-                    <span>个人主页</span>
-                    <strong style={{ marginLeft: "auto" }}>2%</strong>
-                  </div>
-                  <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 10, height: 10, background: "#f59e0b", borderRadius: 2 }} />
-                    <span>其他来源</span>
-                    <strong style={{ marginLeft: "auto" }}>9%</strong>
+
+                  <div style={{ width: 140, height: 140 }}>
+                    <svg viewBox="0 0 100 100" style={{ transform: "rotate(-90deg)" }}>
+                      <circle cx="50" cy="50" r="40" fill="transparent" stroke="#f59e0b" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="0" />
+                      <circle cx="50" cy="50" r="40" fill="transparent" stroke="#10b981" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="22.6" />
+                      <circle cx="50" cy="50" r="40" fill="transparent" stroke="#3b82f6" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="27.6" />
+                      <circle cx="50" cy="50" r="40" fill="transparent" stroke="#ff2442" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="62.8" />
+                    </svg>
                   </div>
                 </div>
-
-                <div style={{ width: 140, height: 140 }}>
-                  <svg viewBox="0 0 100 100" style={{ transform: "rotate(-90deg)" }}>
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#f59e0b" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="0" />
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#10b981" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="22.6" />
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#3b82f6" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="27.6" />
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#ff2442" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="62.8" />
+              ) : (
+                <div className="xhs-subcard-empty">
+                  <svg viewBox="0 0 100 100" style={{ width: 76, height: 76 }}>
+                    <circle cx="50" cy="50" r="36" fill="transparent" stroke="var(--border)" strokeWidth="12" strokeDasharray="4 4" />
                   </svg>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    {isConnected ? "暂无同步笔记，暂无来源分布" : "未同步账号，暂无观看来源数据"}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             <div className="card card-pad" style={{ borderRadius: 14 }}>
@@ -852,41 +874,66 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
                 <h2 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>
                   观看时段
                 </h2>
-                <span className="muted" style={{ fontSize: 12 }}>行业参考分布</span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {liveSummary.hasReal ? "行业参考分布" : "待同步"}
+                </span>
               </div>
 
-              <div style={{ width: "100%", height: 180 }}>
-                <svg viewBox="0 0 360 160" style={{ width: "100%", height: "100%" }}>
-                  {HOURLY_STATS.map((h, i) => {
-                    const isPeak = i >= 19 && i <= 22;
-                    const maxV = 350;
-                    const barH = (h.val / maxV) * 110;
-                    const x = 15 + i * 14;
-                    const y = 125 - barH;
-                    return (
-                      <g key={i}>
-                        <rect
-                          x={x}
-                          y={y}
-                          width="8"
-                          height={barH}
-                          rx="3"
-                          fill={isPeak ? "#ff2442" : "var(--surface-3)"}
-                        />
-                      </g>
-                    );
-                  })}
-                  <text x="15" y="145" fontSize="10" fill="var(--text-3)">00:00</text>
-                  <text x="175" y="145" fontSize="10" fill="var(--text-3)" textAnchor="middle">12:00</text>
-                  <text x="330" y="145" fontSize="10" fill="var(--text-3)" textAnchor="end">24:00</text>
-                </svg>
-              </div>
-              <div className="row-between mt8" style={{ fontSize: 12 }}>
-                <span className="muted">
-                  🔥 晚高峰黄金时段：<strong style={{ color: "#ff2442" }}>19:00 ~ 22:00</strong>
-                </span>
-                <span className="badge badge-amber" style={{ fontSize: 10.5 }}>建议排期在此窗口</span>
-              </div>
+              {liveSummary.hasReal ? (
+                <>
+                  <div style={{ width: "100%", height: 180 }}>
+                    <svg viewBox="0 0 360 160" style={{ width: "100%", height: "100%" }}>
+                      {HOURLY_STATS.map((h, i) => {
+                        const isPeak = i >= 19 && i <= 22;
+                        const maxV = 350;
+                        const barH = (h.val / maxV) * 110;
+                        const x = 15 + i * 14;
+                        const y = 125 - barH;
+                        return (
+                          <g key={i}>
+                            <rect
+                              x={x}
+                              y={y}
+                              width="8"
+                              height={barH}
+                              rx="3"
+                              fill={isPeak ? "#ff2442" : "var(--surface-3)"}
+                            />
+                          </g>
+                        );
+                      })}
+                      <text x="15" y="145" fontSize="10" fill="var(--text-3)">00:00</text>
+                      <text x="175" y="145" fontSize="10" fill="var(--text-3)" textAnchor="middle">12:00</text>
+                      <text x="330" y="145" fontSize="10" fill="var(--text-3)" textAnchor="end">24:00</text>
+                    </svg>
+                  </div>
+                  <div className="row-between mt8" style={{ fontSize: 12 }}>
+                    <span className="muted">
+                      🔥 晚高峰黄金时段：<strong style={{ color: "#ff2442" }}>19:00 ~ 22:00</strong>
+                    </span>
+                    <span className="badge badge-amber" style={{ fontSize: 10.5 }}>建议排期在此窗口</span>
+                  </div>
+                </>
+              ) : (
+                <div className="xhs-subcard-empty">
+                  <svg viewBox="0 0 240 60" style={{ width: 160, height: 52 }}>
+                    {Array.from({ length: 12 }).map((_, i) => (
+                      <rect
+                        key={i}
+                        x={6 + i * 19}
+                        y={36}
+                        width="10"
+                        height="16"
+                        rx="3"
+                        fill="var(--surface-3)"
+                      />
+                    ))}
+                  </svg>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    {isConnected ? "暂无同步笔记，暂无时段分布" : "未同步账号，暂无观看时段数据"}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </>
@@ -895,7 +942,24 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
       {/* ========================================================
           子看板 2: 内容分析（单篇漏斗转化 + 横向排行 + AI 深度归因）
           ======================================================== */}
-      {currentTab === "content" && (
+      {currentTab === "content" && !liveSummary.hasReal && (
+        <div className="card card-pad" style={{ borderRadius: 14 }}>
+          <EmptyState
+            icon={<FileText size={28} aria-hidden />}
+            title={isConnected ? "暂无可分析的笔记数据" : "未同步账号，暂无内容分析数据"}
+            hint="连接小红书创作者中心并同步已发布笔记，或在下方「手动补录」录入单篇数据后，即可查看每篇笔记的曝光、互动率、收藏率与归因诊断。"
+            action={
+              !isConnected && onConnectAccount ? (
+                <button className="btn btn-sm btn-primary" onClick={onConnectAccount}>
+                  去账号设置扫码连接
+                </button>
+              ) : undefined
+            }
+          />
+        </div>
+      )}
+
+      {currentTab === "content" && liveSummary.hasReal && activeNote && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* 单篇笔记数据诊断 */}
           <div className="card card-pad" style={{ borderRadius: 14 }}>
@@ -1061,173 +1125,51 @@ export function CreatorDashboard({ onOpenTool, subTab = "overview", onSubTabChan
       )}
 
       {/* ========================================================
-          子看板 3: 粉丝数据（粉丝画像参考）
+          子看板 3: 粉丝数据
           ======================================================== */}
-      {currentTab === "audience" && (
+      {currentTab === "audience" && !liveSummary.hasReal && (
+        <div className="card card-pad" style={{ borderRadius: 14 }}>
+          <EmptyState
+            icon={<Users size={28} aria-hidden />}
+            title={isConnected ? "暂未获取到粉丝数据" : "未同步账号，暂无粉丝数据"}
+            hint="连接小红书创作者中心并同步账号后，可在此查看已记录的粉丝增长表现。"
+            action={
+              !isConnected && onConnectAccount ? (
+                <button className="btn btn-sm btn-primary" onClick={onConnectAccount}>
+                  去账号设置扫码连接
+                </button>
+              ) : undefined
+            }
+          />
+        </div>
+      )}
+
+      {currentTab === "audience" && liveSummary.hasReal && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="muted" style={{ fontSize: 12 }}>
-            以下粉丝画像、年龄与地域分布为行业参考示例，实际粉丝结构以小红书创作服务平台后台为准。
-          </div>
-          {/* 4 核心粉丝概览卡 */}
-          <div className="grid grid-4" style={{ gap: 12 }}>
+          <div className="grid grid-2" style={{ gap: 12 }}>
             <div className="card card-pad" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-              <div className="muted" style={{ fontSize: 12 }}>总关注粉丝数</div>
-              <div className="strong" style={{ fontSize: 24, marginTop: 4 }}>12,850</div>
-              <div className="muted mt4" style={{ fontSize: 11, color: "#10b981" }}>较上月 +12.4% ↑</div>
+              <div className="muted" style={{ fontSize: 12 }}>已记录净增粉丝（{period === "7d" ? "近 7 日" : "近 30 日"}）</div>
+              <div className="strong" style={{ fontSize: 24, marginTop: 4, color: liveSummary.followers > 0 ? "#ff2442" : "var(--text)" }}>
+                {liveSummary.followers > 0 ? `+${liveSummary.followers}` : liveSummary.followers}
+              </div>
+              <div className="muted mt4" style={{ fontSize: 11 }}>基于已同步及手动补录的复盘记录统计</div>
             </div>
 
             <div className="card card-pad" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-              <div className="muted" style={{ fontSize: 12 }}>近 30 日净增粉丝</div>
-              <div className="strong" style={{ fontSize: 24, marginTop: 4, color: "#ff2442" }}>+860</div>
-              <div className="muted mt4" style={{ fontSize: 11 }}>日均净增约 28 人</div>
-            </div>
-
-            <div className="card card-pad" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-              <div className="muted" style={{ fontSize: 12 }}>活跃粉丝占比</div>
-              <div className="strong" style={{ fontSize: 24, marginTop: 4, color: "#3b82f6" }}>68.5 %</div>
-              <div className="muted mt4" style={{ fontSize: 11 }}>高于同类均值 55%</div>
-            </div>
-
-            <div className="card card-pad" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
-              <div className="muted" style={{ fontSize: 12 }}>核心粉丝人群画像</div>
-              <div className="strong" style={{ fontSize: 18, marginTop: 6, color: "#8b5cf6" }}>一二线轻熟龄女性</div>
-              <div className="muted mt4" style={{ fontSize: 11 }}>高购买力 / 深度阅读</div>
+              <div className="muted" style={{ fontSize: 12 }}>已同步笔记数</div>
+              <div className="strong" style={{ fontSize: 24, marginTop: 4, color: "#3b82f6" }}>
+                {liveSummary.published}
+              </div>
+              <div className="muted mt4" style={{ fontSize: 11 }}>已进入表现追踪的笔记数量</div>
             </div>
           </div>
 
-          {/* 性别比例与年龄分布 */}
-          <div className="grid grid-2" style={{ gap: 20 }}>
-            {/* 粉丝性别分布 */}
-            <div className="card card-pad" style={{ borderRadius: 14 }}>
-              <div className="row-between mb12" style={{ alignItems: "center" }}>
-                <h3 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>粉丝性别比例</h3>
-                <span className="muted" style={{ fontSize: 12 }}>小红书女性主阵地</span>
-              </div>
-
-              <div className="row" style={{ alignItems: "center", justifyContent: "space-around", minHeight: 180 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
-                  <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 12, height: 12, background: "#ff2442", borderRadius: 3 }} />
-                    <span className="strong">女性粉丝</span>
-                    <strong style={{ marginLeft: "auto", fontSize: 16, color: "#ff2442" }}>86.8%</strong>
-                  </div>
-                  <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 12, height: 12, background: "#3b82f6", borderRadius: 3 }} />
-                    <span className="strong">男性粉丝</span>
-                    <strong style={{ marginLeft: "auto", fontSize: 16, color: "#3b82f6" }}>13.2%</strong>
-                  </div>
-                  <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.4, maxWidth: 180 }}>
-                    💡 提示：文案口吻建议以亲和「姐妹闺蜜分享」为主，降低防御心理。
-                  </div>
-                </div>
-
-                <div style={{ width: 130, height: 130 }}>
-                  <svg viewBox="0 0 100 100" style={{ transform: "rotate(-90deg)" }}>
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#3b82f6" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="0" />
-                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#ff2442" strokeWidth="18" strokeDasharray="251.2" strokeDashoffset="33.1" />
-                  </svg>
-                </div>
-              </div>
-            </div>
-
-            {/* 粉丝年龄层级分布 */}
-            <div className="card card-pad" style={{ borderRadius: 14 }}>
-              <div className="row-between mb12" style={{ alignItems: "center" }}>
-                <h3 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>粉丝年龄层级分布</h3>
-                <span className="muted" style={{ fontSize: 12 }}>18~34 岁占 82.8%</span>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
-                {[
-                  { label: "18~24 岁", percent: 44.2, color: "#ff2442" },
-                  { label: "25~34 岁", percent: 38.6, color: "#3b82f6" },
-                  { label: "35 岁以上", percent: 13.7, color: "#10b981" },
-                  { label: "18 岁以下", percent: 3.5, color: "#f59e0b" },
-                ].map((age, i) => (
-                  <div key={i} style={{ fontSize: 12.5 }}>
-                    <div className="row-between mb2">
-                      <span className="strong">{age.label}</span>
-                      <span className="strong">{age.percent} %</span>
-                    </div>
-                    <div style={{ width: "100%", height: 8, background: "var(--surface-3)", borderRadius: 4, overflow: "hidden" }}>
-                      <div style={{ width: `${age.percent}%`, height: "100%", background: age.color, borderRadius: 4 }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 活跃地域城市与兴趣偏好标签 */}
-          <div className="grid grid-2" style={{ gap: 20 }}>
-            {/* 粉丝地域 Top 城市 */}
-            <div className="card card-pad" style={{ borderRadius: 14 }}>
-              <div className="row-between mb12" style={{ alignItems: "center" }}>
-                <h3 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>粉丝地域分布 Top 城市</h3>
-                <span className="muted" style={{ fontSize: 12 }}>一二线新中产集中</span>
-              </div>
-
-              <div className="grid grid-2" style={{ gap: 10 }}>
-                {[
-                  { city: "上海", rank: 1, percent: "24.2%" },
-                  { city: "北京", rank: 2, percent: "18.6%" },
-                  { city: "广州", rank: 3, percent: "14.5%" },
-                  { city: "深圳", rank: 4, percent: "13.8%" },
-                  { city: "杭州", rank: 5, percent: "11.2%" },
-                  { city: "成都", rank: 6, percent: "8.4%" },
-                ].map((c) => (
-                  <div key={c.city} className="row-between" style={{ padding: "8px 12px", background: "var(--surface-2)", borderRadius: 6, fontSize: 13 }}>
-                    <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                      <span style={{ width: 18, height: 18, borderRadius: "50%", background: c.rank <= 3 ? "#ff2442" : "var(--border)", color: "#fff", display: "grid", placeItems: "center", fontSize: 10, fontWeight: 700 }}>
-                        {c.rank}
-                      </span>
-                      <span className="strong">{c.city}</span>
-                    </div>
-                    <span className="strong" style={{ color: "var(--text-2)" }}>{c.percent}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 粉丝偏好兴趣标签云 */}
-            <div className="card card-pad" style={{ borderRadius: 14 }}>
-              <div className="row-between mb12" style={{ alignItems: "center" }}>
-                <h3 className="card-title mb0" style={{ fontSize: 15, fontWeight: 700 }}>粉丝兴趣偏好标签</h3>
-                <span className="muted" style={{ fontSize: 12 }}>跨类目交叉种草潜力</span>
-              </div>
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                {[
-                  { tag: "美妆护肤", heat: "48%", hot: true },
-                  { tag: "职场穿搭", heat: "36%", hot: true },
-                  { tag: "搞钱自媒体", heat: "31%", hot: true },
-                  { tag: "独居生活", heat: "26%", hot: false },
-                  { tag: "平价好物", heat: "24%", hot: false },
-                  { tag: "摄影修图", heat: "19%", hot: false },
-                  { tag: "健康轻食", heat: "18%", hot: false },
-                  { tag: "极简收纳", heat: "15%", hot: false },
-                ].map((item, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: 9999,
-                      background: item.hot ? "rgba(255, 36, 66, 0.08)" : "var(--surface-2)",
-                      border: `1px solid ${item.hot ? "rgba(255, 36, 66, 0.2)" : "var(--border)"}`,
-                      color: item.hot ? "#ff2442" : "var(--text)",
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    <span>{item.tag}</span>
-                    <span style={{ fontSize: 10.5, opacity: 0.75 }}>({item.heat})</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="card card-pad" style={{ borderRadius: 14 }}>
+            <EmptyState
+              icon={<Users size={26} aria-hidden />}
+              title="粉丝画像明细暂未接入"
+              hint="当前创作者中心笔记同步仅拉取笔记曝光与互动数据，性别、年龄与地域分布暂不支持自动同步，请以小红书创作服务平台后台为准。"
+            />
           </div>
         </div>
       )}

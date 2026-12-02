@@ -179,6 +179,35 @@ let activeUserContext: { userId: number; promise: Promise<BrowserContext> } | nu
 let operationQueue: Promise<void> = Promise.resolve();
 let statusCheckInFlight: Promise<XhsLoginStatus> | null = null;
 let lastStatusCache: { value: XhsLoginStatus; expiresAt: number } | null = null;
+let idleCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+const IDLE_CLOSE_MS = 3 * 60_000;
+const crashedPages = new WeakSet<Page>();
+
+const CHROMIUM_ARGS = [
+  "--disable-blink-features=AutomationControlled",
+  // 容器内以 root 运行：Chromium 必须禁用沙箱，且限制 /dev/shm 占用
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+  "--disable-gpu",
+  "--disable-extensions",
+  "--disable-background-networking",
+  "--disable-sync",
+  "--metrics-recording-only",
+  "--no-first-run",
+  "--renderer-process-limit=1",
+  "--js-flags=--max-old-space-size=384",
+];
+
+/** 返回指定用户的创作者中心浏览器配置目录。 */
+export function getUserProfilePath(userId: number): string {
+  return path.join(path.dirname(profilePath), "xhs-users", `u-${userId}`);
+}
+
+/** 判断指定用户的浏览器上下文当前是否处于打开状态。 */
+export function hasActiveUserContext(userId: number): boolean {
+  return activeUserContext?.userId === userId;
+}
 
 /** 把页面上的“1.2万”等计数转换为整数。 */
 export function parseXhsCount(value: unknown): number {
@@ -321,36 +350,105 @@ function findBrowserExecutable(): string | undefined {
   return candidates.find((candidate) => candidate && existsSync(candidate));
 }
 
-/** 延迟初始化并复用一个持久化浏览器上下文。 */
+const trackedPages = new WeakSet<Page>();
+
+function isCrashOrClosedError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /Page crashed|Target page, context or browser has been closed|Session closed|Browser has been closed|Target closed/i.test(
+    msg,
+  );
+}
+
+function attachPageListeners(page: Page): void {
+  if (trackedPages.has(page)) return;
+  trackedPages.add(page);
+  page.on("crash", () => {
+    crashedPages.add(page);
+  });
+}
+
+async function getHealthyPage(context: BrowserContext): Promise<Page> {
+  let healthy: Page | null = null;
+  for (const p of context.pages()) {
+    if (!p.isClosed() && !crashedPages.has(p)) {
+      if (!healthy) {
+        healthy = p;
+      }
+    } else if (!p.isClosed()) {
+      await p.close().catch(() => undefined);
+    }
+  }
+  const page = healthy ?? (await context.newPage());
+  attachPageListeners(page);
+  page.setDefaultTimeout(30_000);
+  page.setDefaultNavigationTimeout(60_000);
+  return page;
+}
+
+async function closeGlobalContext(): Promise<void> {
+  if (!contextPromise) return;
+  const p = contextPromise;
+  contextPromise = null;
+  const ctx = await p.catch(() => null);
+  if (ctx) await ctx.close().catch(() => undefined);
+}
+
+async function closeUserContext(): Promise<void> {
+  if (!activeUserContext) return;
+  const cur = activeUserContext;
+  activeUserContext = null;
+  const ctx = await cur.promise.catch(() => null);
+  if (ctx) await ctx.close().catch(() => undefined);
+}
+
+function scheduleIdleClose(): void {
+  if (idleCloseTimer) clearTimeout(idleCloseTimer);
+  idleCloseTimer = setTimeout(() => {
+    idleCloseTimer = null;
+    operationQueue = operationQueue
+      .then(() => closeXhsBrowser())
+      .catch(() => undefined);
+  }, IDLE_CLOSE_MS);
+  idleCloseTimer.unref?.();
+}
+
+async function launchPersistentProfile(
+  dir: string,
+  onClose: () => void,
+): Promise<BrowserContext> {
+  mkdirSync(dir, { recursive: true });
+  clearStaleProfileLock(dir);
+  const executablePath = findBrowserExecutable();
+  if (!executablePath) {
+    throw new Error(
+      "未找到 Chrome/Edge/Chromium，请安装浏览器或设置 XHS_BROWSER_PATH",
+    );
+  }
+  const context = await chromium.launchPersistentContext(dir, {
+    executablePath,
+    headless,
+    locale: "zh-CN",
+    viewport: { width: 1440, height: 900 },
+    args: [
+      ...CHROMIUM_ARGS,
+      ...(!headless ? ["--window-position=-32000,-32000"] : []),
+    ],
+  });
+  context.on("close", onClose);
+  return context;
+}
+
+/** 延迟初始化并复用一个持久化浏览器上下文（启动前关闭用户上下文以省内存）。 */
 async function getBrowserContext(): Promise<BrowserContext> {
   if (!contextPromise) {
-    contextPromise = (async () => {
-      mkdirSync(profilePath, { recursive: true });
-      clearStaleProfileLock(profilePath);
-      const executablePath = findBrowserExecutable();
-      if (!executablePath) {
-        throw new Error(
-          "未找到 Chrome/Edge/Chromium，请安装浏览器或设置 XHS_BROWSER_PATH",
-        );
-      }
-      return chromium.launchPersistentContext(profilePath, {
-        executablePath,
-        headless,
-        locale: "zh-CN",
-        viewport: { width: 1440, height: 900 },
-        args: [
-          "--disable-blink-features=AutomationControlled",
-          // 容器内以 root 运行：Chromium 必须禁用沙箱，且限制 /dev/shm 占用
-          "--no-sandbox",
-          "--disable-dev-shm-usage",
-          "--disable-gpu",
-          ...(!headless ? ["--window-position=-32000,-32000"] : []),
-        ],
-      });
-    })().catch((error) => {
-      contextPromise = null;
+    await closeUserContext();
+    const promise = launchPersistentProfile(profilePath, () => {
+      if (contextPromise === promise) contextPromise = null;
+    }).catch((error) => {
+      if (contextPromise === promise) contextPromise = null;
       throw error;
     });
+    contextPromise = promise;
   }
   return contextPromise;
 }
@@ -360,65 +458,22 @@ async function getUserBrowserContext(userId: number): Promise<BrowserContext> {
   if (activeUserContext && activeUserContext.userId === userId) {
     return activeUserContext.promise;
   }
-  if (activeUserContext) {
-    const prev = await activeUserContext.promise.catch(() => null);
-    activeUserContext = null;
-    if (prev) await prev.close().catch(() => undefined);
-  }
-  const userProfilePath = path.join(path.dirname(profilePath), "xhs-users", `u-${userId}`);
-  const promise = (async () => {
-    mkdirSync(userProfilePath, { recursive: true });
-    clearStaleProfileLock(userProfilePath);
-    const executablePath = findBrowserExecutable();
-    if (!executablePath) {
-      throw new Error(
-        "未找到 Chrome/Edge/Chromium，请安装浏览器或设置 XHS_BROWSER_PATH",
-      );
-    }
-    return chromium.launchPersistentContext(userProfilePath, {
-      executablePath,
-      headless,
-      locale: "zh-CN",
-      viewport: { width: 1440, height: 900 },
-      args: [
-        "--disable-blink-features=AutomationControlled",
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        ...(!headless ? ["--window-position=-32000,-32000"] : []),
-      ],
-    });
-  })().catch((error) => {
-    if (activeUserContext?.userId === userId) activeUserContext = null;
+  await closeGlobalContext();
+  await closeUserContext();
+  const userProfilePath = getUserProfilePath(userId);
+  const promise = launchPersistentProfile(userProfilePath, () => {
+    if (activeUserContext?.promise === promise) activeUserContext = null;
+  }).catch((error) => {
+    if (activeUserContext?.promise === promise) activeUserContext = null;
     throw error;
   });
   activeUserContext = { userId, promise };
   return promise;
 }
 
-/** 串行使用同一页面，避免登录、状态轮询和采集互相导航。 */
-export async function withCollectorPage<T>(action: (page: Page) => Promise<T>): Promise<T> {
-  const previousOperation = operationQueue;
-  let releaseOperation = (): void => undefined;
-  operationQueue = new Promise<void>((resolve) => {
-    releaseOperation = resolve;
-  });
-  await previousOperation;
-  try {
-    const context = await getBrowserContext();
-    const pages = context.pages();
-    const page = pages[0] || (await context.newPage());
-    page.setDefaultTimeout(30_000);
-    page.setDefaultNavigationTimeout(60_000);
-    return await action(page);
-  } finally {
-    releaseOperation();
-  }
-}
-
-/** 串行执行指定用户的创作者中心操作（按用户隔离会话与 Cookie）。 */
-export async function withUserCollectorPage<T>(
-  userId: number,
+async function runQueuedPageAction<T>(
+  getContext: () => Promise<BrowserContext>,
+  resetContext: () => Promise<void>,
   action: (page: Page) => Promise<T>,
 ): Promise<T> {
   const previousOperation = operationQueue;
@@ -427,16 +482,48 @@ export async function withUserCollectorPage<T>(
     releaseOperation = resolve;
   });
   await previousOperation;
+  if (idleCloseTimer) {
+    clearTimeout(idleCloseTimer);
+    idleCloseTimer = null;
+  }
   try {
-    const context = await getUserBrowserContext(userId);
-    const pages = context.pages();
-    const page = pages[0] || (await context.newPage());
-    page.setDefaultTimeout(30_000);
-    page.setDefaultNavigationTimeout(60_000);
-    return await action(page);
+    const attempt = async (): Promise<T> => {
+      const context = await getContext();
+      const page = await getHealthyPage(context);
+      return action(page);
+    };
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!isCrashOrClosedError(error)) throw error;
+      console.warn(
+        "[xhs] 检测到浏览器页面崩溃或已关闭，自动重建会话后重试：",
+        error instanceof Error ? error.message : error,
+      );
+      await resetContext();
+      return await attempt();
+    }
   } finally {
+    scheduleIdleClose();
     releaseOperation();
   }
+}
+
+/** 串行使用同一页面，避免登录、状态轮询和采集互相导航。 */
+export async function withCollectorPage<T>(action: (page: Page) => Promise<T>): Promise<T> {
+  return runQueuedPageAction(getBrowserContext, closeGlobalContext, action);
+}
+
+/** 串行执行指定用户的创作者中心操作（按用户隔离会话与 Cookie）。 */
+export async function withUserCollectorPage<T>(
+  userId: number,
+  action: (page: Page) => Promise<T>,
+): Promise<T> {
+  return runQueuedPageAction(
+    () => getUserBrowserContext(userId),
+    closeUserContext,
+    action,
+  );
 }
 
 /** 判断当前页面是否存在已登录用户入口。 */
@@ -680,15 +767,12 @@ export async function collectXhsCategory(
   });
 }
 
-/** 关闭采集浏览器，主要用于进程优雅退出。 */
+/** 关闭采集浏览器，主要用于进程优雅退出与空闲回收。 */
 export async function closeXhsBrowser(): Promise<void> {
-  if (activeUserContext) {
-    const uc = await activeUserContext.promise.catch(() => null);
-    activeUserContext = null;
-    if (uc) await uc.close().catch(() => undefined);
+  if (idleCloseTimer) {
+    clearTimeout(idleCloseTimer);
+    idleCloseTimer = null;
   }
-  if (!contextPromise) return;
-  const context = await contextPromise.catch(() => null);
-  contextPromise = null;
-  if (context) await context.close();
+  await closeUserContext();
+  await closeGlobalContext();
 }

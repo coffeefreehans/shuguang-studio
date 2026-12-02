@@ -48,7 +48,7 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
 
   async function handleSendCode() {
     const trimmed = email.trim().toLowerCase();
-    if (!trimmed || !trimmed.includes("@")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setError("请输入有效的邮箱地址");
       return;
     }
@@ -56,11 +56,10 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
     setMessage("");
     setSendingCode(true);
     try {
-      const res = await apiSendCode(trimmed, "reset");
+      const codeType = mode === "register" ? "register" : "reset";
+      const res = await apiSendCode(trimmed, codeType);
       setMessage(res.message || "验证码已成功发送至邮箱，请查收！");
-      if (res.code) {
-        setDevCodeHint(res.code);
-      }
+      setDevCodeHint(res.code || "");
       setCountdown(60);
     } catch (e) {
       setError(e instanceof Error ? e.message : "验证码发送失败，请稍后重试");
@@ -69,66 +68,83 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
     }
   }
 
+  function applyAuthSession(token: string, user: Awaited<ReturnType<typeof apiLogin>>["user"]) {
+    dispatch({
+      type: "setAuth",
+      auth: { token, email: user.email },
+    });
+    dispatch({ type: "setPlan", plan: user.plan });
+    dispatch({
+      type: "setGenerate",
+      count: user.generateCount,
+      quotaOverride: user.quotaOverride ?? null,
+    });
+    dispatch({
+      type: "setUserMeta",
+      models: user.models,
+      defaultModel: user.defaultModel,
+      canChooseModel: user.canChooseModel,
+      quotaOverride: user.quotaOverride ?? null,
+    });
+    onSuccess?.();
+  }
+
   async function submit() {
     setError("");
     setMessage("");
     setLoading(true);
     try {
-      if (mode === "login" || mode === "register") {
-        const res =
-          mode === "login"
-            ? await apiLogin(email, password)
-            : await apiRegister(email, password);
-        dispatch({
-          type: "setAuth",
-          auth: { token: res.token, email: res.user.email },
-        });
-        dispatch({ type: "setPlan", plan: res.user.plan });
-        dispatch({ type: "setGenerate", count: res.user.generateCount });
-        dispatch({
-          type: "setUserMeta",
-          models: res.user.models,
-          defaultModel: res.user.defaultModel,
-          canChooseModel: res.user.canChooseModel,
-        });
-        onSuccess?.();
+      const trimmedEmail = email.trim().toLowerCase();
+      if (mode === "login") {
+        const res = await apiLogin(trimmedEmail, password);
+        applyAuthSession(res.token, res.user);
+        return;
+      } else if (mode === "register") {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+          setError("请输入有效的邮箱地址");
+          return;
+        }
+        if (password.length < 6) {
+          setError("密码至少 6 位");
+          return;
+        }
+        if (!confirmPassword) {
+          setError("请再次输入确认密码");
+          return;
+        }
+        if (password !== confirmPassword) {
+          setError("两次输入的密码不一致，请核对");
+          return;
+        }
+        const codeTrimmed = verificationCode.trim();
+        if (!/^\d{6}$/.test(codeTrimmed)) {
+          setError("请输入 6 位数字验证码");
+          return;
+        }
+        const res = await apiRegister(trimmedEmail, password, confirmPassword, codeTrimmed);
+        applyAuthSession(res.token, res.user);
         return;
       } else if (mode === "forgot") {
         const codeTrimmed = verificationCode.trim();
-        if (!codeTrimmed) {
+        if (!/^\d{6}$/.test(codeTrimmed)) {
           setError("请输入 6 位数字验证码");
-          setLoading(false);
           return;
         }
         if (newPassword.length < 6) {
           setError("新密码至少 6 位");
-          setLoading(false);
           return;
         }
         if (newPassword !== confirmPassword) {
           setError("两次输入的新密码不一致，请核对");
-          setLoading(false);
           return;
         }
         const res = await apiResetPassword(
-          { email: email.trim().toLowerCase(), code: codeTrimmed },
+          { email: trimmedEmail, code: codeTrimmed },
           newPassword,
         );
         if (res.token && res.user) {
           // 重置成功直接自动登录，无缝进入工作台
-          dispatch({
-            type: "setAuth",
-            auth: { token: res.token, email: res.user.email },
-          });
-          dispatch({ type: "setPlan", plan: res.user.plan });
-          dispatch({ type: "setGenerate", count: res.user.generateCount });
-          dispatch({
-            type: "setUserMeta",
-            models: res.user.models,
-            defaultModel: res.user.defaultModel,
-            canChooseModel: res.user.canChooseModel,
-          });
-          onSuccess?.();
+          applyAuthSession(res.token, res.user);
           return;
         }
         setMessage("密码重置成功，请直接登录");
@@ -148,10 +164,54 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
     setMode(next);
     setError("");
     setMessage("");
-    if (next !== "forgot") {
-      setDevCodeHint("");
-    }
+    setVerificationCode("");
+    setConfirmPassword("");
+    setNewPassword("");
+    setDevCodeHint("");
+    setCountdown(0);
   }
+
+  const verificationCodeBlock = (
+    <div className="field">
+      <label htmlFor="login-code">6 位数字验证码</label>
+      <div style={{ display: "flex", gap: "8px" }}>
+        <input
+          id="login-code"
+          className="input"
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="输入 6 位数字验证码"
+          value={verificationCode}
+          onChange={(e) => setVerificationCode(e.target.value.trim())}
+          onKeyDown={(e) => e.key === "Enter" && mode === "register" && submit()}
+          style={{ flex: 1, letterSpacing: "2px", fontWeight: 600 }}
+        />
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={handleSendCode}
+          disabled={sendingCode || countdown > 0 || !email.trim() || !email.includes("@")}
+          style={{ whiteSpace: "nowrap", minWidth: "115px", padding: "0 12px", fontSize: 13 }}
+        >
+          {sendingCode ? "发送中…" : countdown > 0 ? `${countdown}s 后重发` : "获取验证码"}
+        </button>
+      </div>
+      {devCodeHint && (
+        <div style={{ fontSize: 12, marginTop: 6, color: "var(--accent)", background: "rgba(37, 99, 235, 0.08)", padding: "6px 10px", borderRadius: "6px" }}>
+          <span>💡 模拟测试环境验证码：</span>
+          <button
+            type="button"
+            className="btn-text"
+            style={{ fontWeight: "bold", textDecoration: "underline", color: "var(--accent)" }}
+            onClick={() => setVerificationCode(devCodeHint)}
+          >
+            {devCodeHint} (点击填入)
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   const formContent = (
     <div className="login-card" style={isModal ? { maxWidth: 460, margin: "0 auto", border: "none", boxShadow: "none", padding: "16px 8px" } : undefined}>
@@ -196,7 +256,7 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
             {mode === "login"
               ? "登录你的工作台，继续内容运营"
               : mode === "register"
-                ? "注册即送免费额度，数据自动云端同步"
+                ? "注册即送免费额度，需通过邮箱验证码完成验证"
                 : "验证码将由 support@followaigc.com 发送，验证后直接重置密码并自动登录"}
           </p>
 
@@ -210,7 +270,7 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submit()}
+              onKeyDown={(e) => e.key === "Enter" && mode === "login" && submit()}
             />
           </div>
 
@@ -231,53 +291,38 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
               <PasswordInput
                 id="login-password"
                 autoComplete={mode === "login" ? "current-password" : "new-password"}
-                placeholder={mode === "register" ? "至少 6 位" : "输入密码"}
+                placeholder={mode === "register" ? "设置至少 6 位密码" : "输入密码"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && submit()}
+                onKeyDown={(e) => e.key === "Enter" && mode === "login" && submit()}
               />
             </div>
           )}
 
-          {mode === "forgot" && (
+          {mode === "register" && (
             <>
               <div className="field">
-                <label htmlFor="login-code">6 位数字验证码</label>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <input
-                    id="login-code"
-                    className="input"
-                    type="text"
-                    maxLength={6}
-                    placeholder="输入 6 位数字验证码"
-                    value={verificationCode}
-                    onChange={(e) => setVerificationCode(e.target.value.trim())}
-                    style={{ flex: 1, letterSpacing: "2px", fontWeight: 600 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleSendCode}
-                    disabled={sendingCode || countdown > 0 || !email.trim() || !email.includes("@")}
-                    style={{ whiteSpace: "nowrap", minWidth: "115px", padding: "0 12px", fontSize: 13 }}
-                  >
-                    {sendingCode ? "发送中…" : countdown > 0 ? `${countdown}s 后重发` : "获取验证码"}
-                  </button>
-                </div>
-                {devCodeHint && (
-                  <div style={{ fontSize: 12, marginTop: 6, color: "var(--accent)", background: "rgba(37, 99, 235, 0.08)", padding: "6px 10px", borderRadius: "6px" }}>
-                    <span>💡 模拟测试环境验证码：</span>
-                    <button
-                      type="button"
-                      className="btn-text"
-                      style={{ fontWeight: "bold", textDecoration: "underline", color: "var(--accent)" }}
-                      onClick={() => setVerificationCode(devCodeHint)}
-                    >
-                      {devCodeHint} (点击填入)
-                    </button>
+                <label htmlFor="register-confirm-password">确认密码</label>
+                <PasswordInput
+                  id="register-confirm-password"
+                  autoComplete="new-password"
+                  placeholder="再次输入密码确认"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+                {confirmPassword && password !== confirmPassword && (
+                  <div style={{ fontSize: 12, color: "var(--danger)", marginTop: 4 }}>
+                    两次输入的密码不一致
                   </div>
                 )}
               </div>
+              {verificationCodeBlock}
+            </>
+          )}
+
+          {mode === "forgot" && (
+            <>
+              {verificationCodeBlock}
 
               <div className="field">
                 <label htmlFor="reset-new-password">设置新密码</label>
@@ -313,6 +358,16 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
           {error && (
             <div className="login-error" role="alert">
               <div>{error}</div>
+              {mode === "register" && error.includes("已注册") && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-block mt8"
+                  style={{ background: "var(--surface)", color: "var(--text)" }}
+                  onClick={() => switchMode("login")}
+                >
+                  去登录此账号 →
+                </button>
+              )}
               {mode === "forgot" && error.includes("尚未注册") && (
                 <button
                   type="button"
@@ -333,7 +388,8 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
             disabled={
               loading ||
               (mode === "login" && (!email.trim() || !password)) ||
-              (mode === "register" && (!email.trim() || !password)) ||
+              (mode === "register" &&
+                (!email.trim() || !password || !confirmPassword || !verificationCode.trim())) ||
               (mode === "forgot" && (!email.trim() || !verificationCode.trim() || !newPassword || !confirmPassword))
             }
           >

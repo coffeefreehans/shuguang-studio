@@ -3,6 +3,7 @@ import { apiEnabled, apiMe, apiStripeVerify } from "./api/client";
 import { useStore } from "./store/store";
 import { Layout } from "./ui/Layout";
 import type { Page } from "./ui/ui";
+import type { BillingPeriod } from "./domain/billing";
 import { UpgradeModal } from "./ui/UpgradeModal";
 import { LoginView } from "./ui/LoginView";
 import { PortalHome } from "./ui/portal/PortalHome";
@@ -17,6 +18,7 @@ import { ReviewPage } from "./ui/ReviewPage";
 import { SettingsPage } from "./ui/SettingsPage";
 import { InspirationPage } from "./ui/inspiration/InspirationPage";
 import { CreationWikiPage } from "./ui/wiki/CreationWikiPage";
+import { SafetyGuidePage } from "./ui/wiki/SafetyGuidePage";
 
 export function App() {
   const { state, dispatch } = useStore();
@@ -32,11 +34,14 @@ export function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [reviewSubTab, setReviewSubTab] = useState<string>("overview");
   const [showUpgrade, setShowUpgrade] = useState(false);
+  const [upgradePeriod, setUpgradePeriod] = useState<BillingPeriod | undefined>(undefined);
   const [toast, setToast] = useState("");
   const [generatePreset, setGeneratePreset] = useState<StudioPreset | null>(null);
   const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
   // 发布中心「去编辑补图」/ 工作台「最近内容」：跳到内容库并自动打开该笔记的编辑弹窗
   const [libraryFocus, setLibraryFocus] = useState<{ id: string; tab: "content" | "cover" | "layout"; nonce: number } | null>(null);
+  // 对标案例库「热榜定位」：跳到全网热榜并高亮对应笔记
+  const [hotPostFocus, setHotPostFocus] = useState<{ noteId: string; category?: string; nonce: number } | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -76,12 +81,17 @@ export function App() {
     apiMe(state.auth.token)
       .then(({ user }) => {
         dispatch({ type: "setPlan", plan: user.plan });
-        dispatch({ type: "setGenerate", count: user.generateCount });
+        dispatch({
+          type: "setGenerate",
+          count: user.generateCount,
+          quotaOverride: user.quotaOverride ?? null,
+        });
         dispatch({
           type: "setUserMeta",
           models: user.models,
           defaultModel: user.defaultModel,
           canChooseModel: user.canChooseModel,
+          quotaOverride: user.quotaOverride ?? null,
         });
       })
       .catch(() => {
@@ -108,7 +118,11 @@ export function App() {
       .then((res) => {
         if (res.user) {
           dispatch({ type: "setPlan", plan: res.user.plan });
-          dispatch({ type: "setGenerate", count: res.user.generateCount });
+          dispatch({
+            type: "setGenerate",
+            count: res.user.generateCount,
+            quotaOverride: res.user.quotaOverride ?? null,
+          });
         }
         notify(res.message || "支付成功，订阅已开通！");
       })
@@ -161,7 +175,10 @@ export function App() {
           onEnterConsole={handleEnterConsole}
           onOpenLogin={handleOpenLogin}
           onLogout={handleLogout}
-          onUpgrade={() => setShowUpgrade(true)}
+          onUpgrade={(period) => {
+            setUpgradePeriod(period);
+            setShowUpgrade(true);
+          }}
           onQuickExplore={handleQuickExplore}
         />
 
@@ -180,7 +197,15 @@ export function App() {
         {showUpgrade && (
           <UpgradeModal
             current={state.plan}
-            onClose={() => setShowUpgrade(false)}
+            initialPeriod={upgradePeriod}
+            onRequestLogin={() => {
+              setShowUpgrade(false);
+              setShowLoginModal(true);
+            }}
+            onClose={() => {
+              setShowUpgrade(false);
+              setUpgradePeriod(undefined);
+            }}
           />
         )}
 
@@ -240,6 +265,8 @@ export function App() {
             onSelectCaseForGenerate={(caseId, topic) => {
               setGeneratePreset({ tool: "writer", input: { caseId, topic } });
             }}
+            focusPost={hotPostFocus}
+            onConsumeFocus={() => setHotPostFocus(null)}
           />
         )}
         {page === "cases" && (
@@ -248,6 +275,10 @@ export function App() {
             notify={notify}
             onSelectCaseForGenerate={(caseId, topic) => {
               setGeneratePreset({ tool: "writer", input: { caseId, topic } });
+            }}
+            onOpenHotPost={(noteId, category) => {
+              setHotPostFocus({ noteId, category, nonce: Date.now() });
+              setPage("ranking");
             }}
           />
         )}
@@ -307,6 +338,11 @@ export function App() {
           <CreationWikiPage
             notify={notify}
             onNavigateToStudio={() => setPage("generate")}
+          />
+        )}
+        {page === "safety" && (
+          <SafetyGuidePage
+            onNavigateToWiki={() => setPage("wiki")}
           />
         )}
         {page === "settings" && <SettingsPage notify={notify} />}

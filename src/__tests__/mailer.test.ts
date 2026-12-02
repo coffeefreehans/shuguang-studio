@@ -10,13 +10,18 @@ describe("Mailer & Verification Code Service", () => {
     expect(DEFAULT_SENDER).toContain("support@followaigc.com");
   });
 
-  it("builds branded verification email HTML with code and recipient", () => {
-    const html = buildVerificationEmailHtml("849201", "creator@example.com");
-    expect(html).toContain("849201");
-    expect(html).toContain("creator@example.com");
-    expect(html).toContain("support@followaigc.com");
-    expect(html).toContain("重置密码身份验证");
-    expect(html).toContain("10 分钟");
+  it("builds branded verification email HTML for reset and register", () => {
+    const resetHtml = buildVerificationEmailHtml("849201", "creator@example.com");
+    expect(resetHtml).toContain("849201");
+    expect(resetHtml).toContain("creator@example.com");
+    expect(resetHtml).toContain("support@followaigc.com");
+    expect(resetHtml).toContain("重置密码身份验证");
+    expect(resetHtml).toContain("10 分钟");
+
+    const registerHtml = buildVerificationEmailHtml("314159", "new@example.com", "register");
+    expect(registerHtml).toContain("314159");
+    expect(registerHtml).toContain("new@example.com");
+    expect(registerHtml).toContain("注册账号邮箱验证");
   });
 
   it("safely falls back to dev-mock when external API keys are not provided", async () => {

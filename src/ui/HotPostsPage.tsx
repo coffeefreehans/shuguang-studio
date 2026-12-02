@@ -20,7 +20,12 @@ import { MonitorPanel } from "./MonitorPanel";
 import { StaggerGroup, StaggerItem } from "./motion";
 import { CommentsModal } from "./CommentsModal";
 import { apiXhsComments, type CommentAnalysisResp } from "../api/client";
-import { extractCaseLocal, type CaseTemplate } from "../domain/case";
+import {
+  extractCaseLocal,
+  extractUrlFromText,
+  getCaseSourceUrl,
+  type CaseTemplate,
+} from "../domain/case";
 import {
   RANKING_PERIOD_LABELS,
   type HotPost,
@@ -35,6 +40,8 @@ interface HotPostsPageProps {
   notify: (message: string) => void;
   onNavigate: (page: Page) => void;
   onSelectCaseForGenerate?: (caseId: string, topic?: string) => void;
+  focusPost?: { noteId: string; category?: string; nonce: number } | null;
+  onConsumeFocus?: () => void;
 }
 
 /** 稳定显示平台互动数。 */
@@ -82,11 +89,14 @@ export function HotPostsPage({
   notify,
   onNavigate,
   onSelectCaseForGenerate,
+  focusPost,
+  onConsumeFocus,
 }: HotPostsPageProps) {
   const { state, dispatch } = useStore();
   const token = state.auth?.token ?? "";
 
   const [view, setView] = useState<"ranking" | "monitor">("ranking");
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
 
   // 分类栏鼠标拖拽滚动
   const categoryBarRef = useRef<HTMLDivElement>(null);
@@ -173,6 +183,33 @@ export function HotPostsPage({
     void loadRanking();
   }, [loadRanking]);
 
+  // 支持从对标案例库跳回热榜并定位指定笔记
+  useEffect(() => {
+    if (!focusPost) return;
+    setView("ranking");
+    setCategory(focusPost.category || "all");
+    setHighlightedNoteId(focusPost.noteId);
+  }, [focusPost]);
+
+  useEffect(() => {
+    if (!focusPost || loading || !ranking) return;
+    const found = ranking.posts.some((p) => p.noteId === focusPost.noteId);
+    if (!found && category !== "all") {
+      setCategory("all");
+      return;
+    }
+    if (found) {
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById(`hot-post-${focusPost.noteId}`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+      onConsumeFocus?.();
+      return () => window.clearTimeout(timer);
+    }
+    notify("该笔记当前已不在最新热榜中，可直接点原帖链接查看");
+    onConsumeFocus?.();
+  }, [focusPost, loading, ranking, category, notify, onConsumeFocus]);
+
   // 从热榜笔记一键 AI 拆解
   async function handleExtractFromPost(post: HotPost) {
     setExtracting(true);
@@ -184,6 +221,8 @@ export function HotPostsPage({
           sourceUrl: post.sourceUrl,
           authorName: post.authorName,
           heatScore: post.heatScore,
+          sourceNoteId: post.noteId,
+          sourceCategory: post.category,
         });
         setExtractedModal(res.caseTemplate);
       } else {
@@ -193,6 +232,8 @@ export function HotPostsPage({
           sourceUrl: post.sourceUrl,
           authorName: post.authorName,
           heatScore: post.heatScore,
+          sourceNoteId: post.noteId,
+          sourceCategory: post.category,
         });
         setExtractedModal(localCase);
       }
@@ -205,25 +246,30 @@ export function HotPostsPage({
 
   // 从自定义输入文本/链接进行 AI 拆解
   async function handleCustomExtract() {
-    if (!customInput.trim()) {
+    const raw = customInput.trim();
+    if (!raw) {
       notify("请输入小红书标题或文案");
       return;
     }
+    const parsedUrl = extractUrlFromText(raw);
+    const cleanTitle = raw.replace(/https?:\/\/\S+/gi, "").trim().slice(0, 60) || raw.slice(0, 60);
     setExtracting(true);
     try {
       if (token) {
         const res = await apiExtractCase(token, {
-          title: customInput.trim().slice(0, 60),
-          content: customInput.trim(),
+          title: cleanTitle,
+          content: raw,
           categoryLabel: customCategory,
+          sourceUrl: parsedUrl,
           heatScore: 92,
         });
         setExtractedModal(res.caseTemplate);
       } else {
         const localCase = extractCaseLocal({
-          title: customInput.trim().slice(0, 60),
-          body: customInput.trim(),
+          title: cleanTitle,
+          body: raw,
           categoryLabel: customCategory,
+          sourceUrl: parsedUrl,
           heatScore: 92,
         });
         setExtractedModal(localCase);
@@ -430,7 +476,10 @@ export function HotPostsPage({
         <StaggerGroup className="hot-post-list">
           {ranking.posts.map((post) => (
             <StaggerItem key={`${post.category}:${post.noteId}`}>
-            <article className="hot-post-row">
+            <article
+              id={`hot-post-${post.noteId}`}
+              className={`hot-post-row ${highlightedNoteId === post.noteId ? "hot-post-row-highlight" : ""}`}
+            >
               <div className={`hot-post-rank rank-${post.rank}`}>{post.rank}</div>
               <HotPostCover post={post} />
               <div className="hot-post-main">
@@ -523,8 +572,20 @@ export function HotPostsPage({
             <div className="modal-head">
               <div>
                 <h2 className="modal-title">AI 爆款案例提炼完成</h2>
-                <div className="muted mt4" style={{ fontSize: 12 }}>
-                  来源：{extractedModal.sourceTitle} · 预估热度分 {extractedModal.heat}
+                <div className="muted mt4 row wrap" style={{ fontSize: 12, gap: 8 }}>
+                  <span>
+                    来源：{extractedModal.sourceTitle} · 预估热度分 {extractedModal.heat}
+                  </span>
+                  {getCaseSourceUrl(extractedModal) && (
+                    <a
+                      href={getCaseSourceUrl(extractedModal)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="case-source-link"
+                    >
+                      查看原笔记 <ExternalLink size={12} aria-hidden />
+                    </a>
+                  )}
                 </div>
               </div>
               <button

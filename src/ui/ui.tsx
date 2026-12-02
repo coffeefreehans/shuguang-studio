@@ -15,6 +15,7 @@ export type Page =
   | "publish"
   | "review"
   | "wiki"
+  | "safety"
   | "settings";
 
 export interface PageMeta {
@@ -22,9 +23,9 @@ export interface PageMeta {
 }
 
 export const PAGE_TITLES: Record<Page, string> = {
-  dashboard: "概览首页",
+  dashboard: "首页",
   generate: "运营工坊",
-  library: "内容资产库",
+  library: "内容库",
   ranking: "全网热榜监控",
   cases: "对标案例库",
   inspiration: "笔记灵感",
@@ -32,7 +33,8 @@ export const PAGE_TITLES: Record<Page, string> = {
   publish: "发布排期中心",
   review: "数据看板",
   wiki: "创作百科",
-  settings: "账号与算力设置",
+  safety: "限流与风控指南",
+  settings: "账号与设置",
 };
 
 export function StatCard({

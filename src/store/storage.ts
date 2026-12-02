@@ -35,6 +35,8 @@ export interface PersistedShape {
   models: string[];
   defaultModel: string;
   canChooseModel: boolean;
+  /** 管理员覆盖的月度积分额度（null/undefined 表示按套餐默认） */
+  quotaOverride?: number | null;
 }
 
 const KEY = "rednote-studio-state-v1";

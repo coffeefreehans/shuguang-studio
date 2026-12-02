@@ -40,7 +40,20 @@ const QUOTA_TIERS: Record<Quota, Record<Plan, number>> = {
   "account.count": { free: 1, pro: 10, team: 50 },
 };
 
-export function getQuota(plan: Plan, q: Quota): number {
+export function getQuota(
+  plan: Plan,
+  q: Quota,
+  customQuota?: number | null,
+): number {
+  if (
+    q === "content.generate" &&
+    customQuota !== undefined &&
+    customQuota !== null &&
+    Number.isFinite(customQuota) &&
+    customQuota >= 0
+  ) {
+    return customQuota;
+  }
   return QUOTA_TIERS[q][plan];
 }
 
@@ -48,6 +61,10 @@ export function quotaRemaining(
   plan: Plan,
   q: Quota,
   used: number,
+  customQuota?: number | null,
 ): number {
-  return Math.max(0, Math.round((getQuota(plan, q) - used) * 10) / 10);
+  return Math.max(
+    0,
+    Math.round((getQuota(plan, q, customQuota) - used) * 10) / 10,
+  );
 }

@@ -51,7 +51,11 @@ export function useToolRun<T>(
           input,
           opts.model || undefined,
         );
-        dispatch({ type: "setGenerate", count: resp.usage.generateCount });
+        dispatch({
+          type: "setGenerate",
+          count: resp.usage.generateCount,
+          quotaOverride: resp.usage.quotaOverride ?? null,
+        });
         setResult(resp.result);
         return resp.result;
       } catch (e) {

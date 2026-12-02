@@ -20,16 +20,34 @@ export interface MailSendResult {
 /** 默认发件邮箱地址 */
 export const DEFAULT_SENDER = "薯光 Rednote Studio <support@followaigc.com>";
 
+export type VerificationMailType = "reset" | "register";
+
 /**
  * 构造富有品牌感的 HTML 验证码邮件内容
  */
-export function buildVerificationEmailHtml(code: string, recipientEmail: string): string {
+export function buildVerificationEmailHtml(
+  code: string,
+  recipientEmail: string,
+  type: VerificationMailType = "reset",
+): string {
+  const isRegister = type === "register";
+  const pageTitle = isRegister
+    ? "注册验证码 - 薯光 Rednote Studio"
+    : "找回密码验证码 - 薯光 Rednote Studio";
+  const heading = isRegister ? "注册账号邮箱验证" : "重置密码身份验证";
+  const description = isRegister
+    ? `您好，邮箱 <strong style="color: #0f172a;">${recipientEmail}</strong> 正在申请注册薯光账号。请在注册窗口中输入下方 6 位数字验证码以完成验证：`
+    : `您好，账号 <strong style="color: #0f172a;">${recipientEmail}</strong> 正在申请找回登录密码。请在验证窗口中输入下方 6 位数字验证码：`;
+  const ignoreTip = isRegister
+    ? "2. 若非您本人操作，可能有人误输入了您的邮箱，您可以安全忽略此邮件，不会创建任何账号。"
+    : "2. 若非您本人操作，可能有人误输入了您的邮箱，您可以安全忽略此邮件，当前密码不会发生变更。";
+
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>找回密码验证码 - 薯光 Rednote Studio</title>
+  <title>${pageTitle}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f6f7fb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #1e293b;">
   <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f6f7fb; padding: 40px 16px;">
@@ -59,9 +77,9 @@ export function buildVerificationEmailHtml(code: string, recipientEmail: string)
           <!-- 主体内容 -->
           <tr>
             <td style="padding: 10px 40px 30px;">
-              <h2 style="font-size: 20px; font-weight: 700; color: #0f172a; margin: 0 0 12px;">重置密码身份验证</h2>
+              <h2 style="font-size: 20px; font-weight: 700; color: #0f172a; margin: 0 0 12px;">${heading}</h2>
               <p style="font-size: 14px; line-height: 1.6; color: #475569; margin: 0 0 24px;">
-                您好，账号 <strong style="color: #0f172a;">${recipientEmail}</strong> 正在申请找回登录密码。请在验证窗口中输入下方 6 位数字验证码：
+                ${description}
               </p>
               <!-- 验证码大卡片 -->
               <div style="background-color: #fff1f2; border: 1px dashed #fecdd3; border-radius: 12px; padding: 22px 20px; text-align: center; margin-bottom: 24px;">
@@ -75,7 +93,7 @@ export function buildVerificationEmailHtml(code: string, recipientEmail: string)
               <div style="background-color: #f8fafc; border-radius: 8px; padding: 14px 16px; border-left: 3px solid #ff2442; font-size: 13px; color: #64748b; line-height: 1.6;">
                 <strong>安全须知：</strong><br>
                 1. 请勿将验证码泄露给任何第三方。<br>
-                2. 若非您本人操作，可能有人误输入了您的邮箱，您可以安全忽略此邮件，当前密码不会发生变更。
+                ${ignoreTip}
               </div>
             </td>
           </tr>
@@ -95,17 +113,23 @@ export function buildVerificationEmailHtml(code: string, recipientEmail: string)
 }
 
 /**
- * 发送密码重置验证码邮件
+ * 发送验证码邮件（注册验证 / 找回密码）
  * 发件人固定或优先使用 support@followaigc.com
  */
 export async function sendVerificationEmail(
   toEmail: string,
   code: string,
+  type: VerificationMailType = "reset",
 ): Promise<MailSendResult> {
   const from = process.env.MAIL_FROM || DEFAULT_SENDER;
-  const subject = `【薯光 Rednote】找回密码验证码：${code}`;
-  const html = buildVerificationEmailHtml(code, toEmail);
-  const text = `【薯光 Rednote Studio】您的找回密码验证码是：${code}，10分钟内有效。如非本人操作请忽略。`;
+  const isRegister = type === "register";
+  const subject = isRegister
+    ? `【薯光 Rednote】注册验证码：${code}`
+    : `【薯光 Rednote】找回密码验证码：${code}`;
+  const html = buildVerificationEmailHtml(code, toEmail, type);
+  const text = isRegister
+    ? `【薯光 Rednote Studio】您的注册验证码是：${code}，10分钟内有效。如非本人操作请忽略。`
+    : `【薯光 Rednote Studio】您的找回密码验证码是：${code}，10分钟内有效。如非本人操作请忽略。`;
 
   return sendEmail({
     to: toEmail,

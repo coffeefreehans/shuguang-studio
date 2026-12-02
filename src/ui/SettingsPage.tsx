@@ -56,8 +56,8 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">账号与算力设置</h1>
-          <p className="page-desc">云端账号、创作者画像档案与 AI 智作算力引擎配置。</p>
+          <h1 className="page-title">账号与设置</h1>
+          <p className="page-desc">云端账号、数据同步与创作者画像档案管理。</p>
         </div>
       </div>
 
@@ -88,7 +88,7 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
                 }
                 dispatch({ type: "setAuth", auth: null });
                 dispatch({ type: "setPlan", plan: "free" });
-                dispatch({ type: "setGenerate", count: 0 });
+                dispatch({ type: "setGenerate", count: 0, quotaOverride: null });
                 notify("已退出登录");
               }}
             >
@@ -214,33 +214,6 @@ export function SettingsPage({ notify }: { notify: (msg: string) => void }) {
           保存资料
         </button>
       </div>
-
-      <div className="card card-pad mt16">
-        <h2 className="card-title">平台 AI 算力引擎</h2>
-        <div
-          className="card card-pad"
-          style={{
-            width: "100%",
-            textAlign: "left",
-            outline: "2px solid var(--accent)",
-            outlineOffset: -2,
-          }}
-        >
-          <div className="row-between wrap" style={{ gap: 8 }}>
-            <span className="strong">平台托管 AI 引擎</span>
-            <span className="badge badge-green">当前生效</span>
-          </div>
-          <div className="muted mt8" style={{ fontSize: 13 }}>
-            统一由平台内置模型提供服务，开箱即用。
-          </div>
-          {state.plan === "free" && (
-            <div className="mt8" style={{ fontSize: 12, color: "var(--primary)" }}>
-              免费版含 100 积分；升级 Pro 后每月享 1,000 积分。
-            </div>
-          )}
-        </div>
-      </div>
-
 
       <div className="card card-pad mt16">
         <h2 className="card-title">危险操作</h2>

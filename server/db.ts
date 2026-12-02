@@ -28,6 +28,7 @@ export interface UserRow {
   salt: string;
   plan: string;
   generate_count: number;
+  quota_override?: number | null;
   created_at: number;
 }
 
@@ -151,6 +152,7 @@ export function getDb(): SqliteDatabase {
         salt TEXT NOT NULL,
         plan TEXT NOT NULL DEFAULT 'free',
         generate_count INTEGER NOT NULL DEFAULT 0,
+        quota_override INTEGER DEFAULT NULL,
         created_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS sessions (
@@ -252,6 +254,7 @@ export function getDb(): SqliteDatabase {
       CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY,
         code TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'reset',
         expires_at INTEGER NOT NULL,
         created_at INTEGER NOT NULL
       );
@@ -325,6 +328,8 @@ export function getDb(): SqliteDatabase {
     try { db.exec("ALTER TABLE user_notes ADD COLUMN cover_thumb TEXT NOT NULL DEFAULT '';"); } catch {}
     try { db.exec("ALTER TABLE user_notes ADD COLUMN layout_thumbs_json TEXT NOT NULL DEFAULT '[]';"); } catch {}
     try { db.exec("ALTER TABLE user_packages ADD COLUMN mode TEXT NOT NULL DEFAULT '';"); } catch {}
+    try { db.exec("ALTER TABLE users ADD COLUMN quota_override INTEGER DEFAULT NULL;"); } catch {}
+    try { db.exec("ALTER TABLE verification_codes ADD COLUMN type TEXT NOT NULL DEFAULT 'reset';"); } catch {}
     db.exec(`
       CREATE TABLE IF NOT EXISTS model_apis (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -408,26 +413,35 @@ export function deletePasswordReset(token: string): void {
   getDb().prepare("DELETE FROM password_resets WHERE token = ?").run(token);
 }
 
+export type VerificationCodeType = "reset" | "register";
+
+export interface VerificationCodeRow {
+  email: string;
+  code: string;
+  type: VerificationCodeType;
+  expires_at: number;
+  created_at: number;
+}
+
 export function saveVerificationCode(
   email: string,
   code: string,
   expiresAt: number,
+  type: VerificationCodeType = "reset",
 ): void {
   getDb()
     .prepare(
-      "INSERT OR REPLACE INTO verification_codes (email, code, expires_at, created_at) VALUES (?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO verification_codes (email, code, type, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
     )
-    .run(email.toLowerCase(), code, expiresAt, Date.now());
+    .run(email.toLowerCase(), code, type, expiresAt, Date.now());
 }
 
 export function findVerificationCode(
   email: string,
-): { email: string; code: string; expires_at: number; created_at: number } | undefined {
+): VerificationCodeRow | undefined {
   return getDb()
     .prepare("SELECT * FROM verification_codes WHERE email = ?")
-    .get(email.toLowerCase()) as unknown as
-    | { email: string; code: string; expires_at: number; created_at: number }
-    | undefined;
+    .get(email.toLowerCase()) as unknown as VerificationCodeRow | undefined;
 }
 
 export function deleteVerificationCode(email: string): void {
@@ -507,6 +521,12 @@ export function setGenerateCount(id: number, count: number): void {
   getDb()
     .prepare("UPDATE users SET generate_count = ? WHERE id = ?")
     .run(count, id);
+}
+
+export function setUserQuotaOverride(id: number, quota: number | null): void {
+  getDb()
+    .prepare("UPDATE users SET quota_override = ? WHERE id = ?")
+    .run(quota, id);
 }
 
 // ---- 订单 ----

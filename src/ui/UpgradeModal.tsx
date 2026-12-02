@@ -4,7 +4,9 @@ import type { Plan } from "../domain/types";
 import { PLAN_LABELS } from "../domain/types";
 import {
   PRO_PERIODS,
+  getPeriod,
   monthlyEquivalentCents,
+  type BillingPeriod,
   type PeriodMeta,
 } from "../domain/billing";
 import {
@@ -52,13 +54,19 @@ function yuan(cents: number): string {
 
 export function UpgradeModal({
   current: _current,
+  initialPeriod,
+  onRequestLogin,
   onClose,
 }: {
   current: Plan;
+  initialPeriod?: BillingPeriod;
+  onRequestLogin?: () => void;
   onClose: () => void;
 }) {
   const { state } = useStore();
-  const [period, setPeriod] = useState<PeriodMeta>(PRO_PERIODS[1] ?? PRO_PERIODS[0]);
+  const [period, setPeriod] = useState<PeriodMeta>(() =>
+    initialPeriod ? getPeriod(initialPeriod) : (PRO_PERIODS[1] ?? PRO_PERIODS[0]),
+  );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -221,6 +229,14 @@ export function UpgradeModal({
                 )}
               </button>
             </>
+          ) : onRequestLogin ? (
+            <button
+              className="btn btn-primary btn-block"
+              style={{ height: 44, fontSize: 15, fontWeight: 700 }}
+              onClick={onRequestLogin}
+            >
+              请先登录账号后开通
+            </button>
           ) : (
             <button className="btn btn-primary btn-block" style={{ height: 44, fontSize: 15 }} disabled>
               {BILLING_ENABLED ? "前往开通" : "云端订阅：请先登录账号"}

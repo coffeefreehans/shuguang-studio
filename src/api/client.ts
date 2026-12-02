@@ -20,6 +20,7 @@ export interface ApiUser {
   plan: Plan;
   generateCount: number;
   quota: number;
+  quotaOverride?: number | null;
   remaining: number;
   subscription: { plan: Plan; expiresAt: number } | null;
   models: string[];
@@ -32,6 +33,9 @@ export interface AdminUserRow {
   email: string;
   plan: Plan;
   generateCount: number;
+  quota: number;
+  remaining: number;
+  quotaOverride: number | null;
   createdAt: number;
   subscriptionExpiresAt: number | null;
 }
@@ -94,8 +98,10 @@ async function request<T>(path: string, opts: RequestOpts = {}): Promise<T> {
 export function apiRegister(
   email: string,
   password: string,
+  confirmPassword: string,
+  code: string,
 ): Promise<{ token: string; user: ApiUser }> {
-  return request("/auth/register", { body: { email, password } });
+  return request("/auth/register", { body: { email, password, confirmPassword, code } });
 }
 
 export function apiLogin(
@@ -559,9 +565,9 @@ export function apiAdminSetPlan(
 export function apiAdminSetQuota(
   adminToken: string,
   id: number,
-  count: number,
-): Promise<{ ok: boolean }> {
-  return request(`/admin/users/${id}/quota`, { token: adminToken, body: { count } });
+  payload: { quota?: number | null; used?: number },
+): Promise<{ ok: boolean; user?: ApiUser }> {
+  return request(`/admin/users/${id}/quota`, { token: adminToken, body: payload });
 }
 
 /** 获取真实采集生成的热门榜。 */
@@ -663,6 +669,8 @@ export interface ExtractCaseParams {
   sourceUrl?: string;
   authorName?: string;
   heatScore?: number;
+  sourceNoteId?: string;
+  sourceCategory?: string;
 }
 
 /** 提炼爆款案例模板 */

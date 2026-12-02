@@ -26,6 +26,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { PLAN_LABELS, type Plan } from "../../domain/types";
+import type { BillingPeriod } from "../../domain/billing";
 
 import { BrandLogo } from "../BrandLogo";
 import type { Page } from "../ui";
@@ -36,7 +37,7 @@ interface PortalHomeProps {
   onEnterConsole: (page?: Page) => void;
   onOpenLogin: () => void;
   onLogout: () => void;
-  onUpgrade: () => void;
+  onUpgrade: (period?: BillingPeriod) => void;
   onQuickExplore?: (prompt: string) => void;
 }
 
@@ -668,7 +669,7 @@ export function PortalHome({
               { phase: "阶段一 · 起号与选题", icon: User, title: "定位与人设 (Positioning)", desc: "挖掘赛道差异化，确立记忆点鲜明的小红书人设", page: "generate" },
               { phase: "阶段一 · 起号与选题", icon: Flame, title: "实时热点库 (HotPosts)", desc: "免登录采集榜单热帖，结合常青需求输出机会分", page: "ranking" },
               { phase: "阶段二 · 内容创作", icon: PenTool, title: "爆款标题工坊 (Titles)", desc: "批量生成 + 钩子/长度/情绪/具体四维算法评分", page: "generate" },
-              { phase: "阶段二 · 内容创作", icon: FileText, title: "智能正文写作 (Writer)", desc: "三段式痛点穿透文案，直接存储至个人内容资产库", page: "generate" },
+              { phase: "阶段二 · 内容创作", icon: FileText, title: "智能正文写作 (Writer)", desc: "三段式痛点穿透文案，直接存储至个人内容库", page: "generate" },
               { phase: "阶段二 · 内容创作", icon: Search, title: "关键词与 SEO (Keywords)", desc: "小红书下拉词与搜索词精准埋词，锁定长尾搜索流", page: "generate" },
               { phase: "阶段三 · 视觉排版", icon: Layout, title: "封面构图排版 (Cover)", desc: "大字报/对比图/清单式经典 3:4 封面设计", page: "generate" },
               { phase: "阶段三 · 视觉排版", icon: Layers, title: "多图模板排版 (Layout)", desc: "整篇笔记多张内页卡片规范化渲染与高清直出", page: "generate" },
@@ -703,7 +704,7 @@ export function PortalHome({
         <div className="bm-container">
           <div className="bm-section-head text-center">
             <h2 className="bm-section-title">清晰透明的定价方案</h2>
-            <p className="bm-section-sub">支持个人创作者起步体验，赋能机构团队规模化产出</p>
+            <p className="bm-section-sub">支持个人免费体验，按月灵活或按年更省订阅 Pro</p>
           </div>
 
           <div className="bm-pricing-grid">
@@ -715,60 +716,58 @@ export function PortalHome({
                 <span className="num">0</span>
                 <span className="per">/ 注册即送 100 积分</span>
               </div>
-              <p className="bm-price-note">适合个人创作者日常零散探索</p>
+              <p className="bm-price-note">适合个人创作者零散探索</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 注册送 100 积分（可写 5 篇全套爆款笔记）</li>
+                <li><Check size={14} /> 注册送 100 积分（可写 5 篇全套笔记）</li>
                 <li><Check size={14} /> 常用选题与标题生成</li>
                 <li><Check size={14} /> 基础违规词检测与合规排查</li>
-                <li><Check size={14} /> 本地安全数据存储</li>
+                <li><Check size={14} /> 本地与云端安全存储</li>
               </ul>
               <button className="bm-btn-outline" onClick={() => onEnterConsole()}>
                 开始使用
               </button>
             </div>
 
-            {/* Pro 卡片（突出） */}
-            <div className="bm-price-card featured">
-              <div className="bm-featured-ribbon">创作者首选</div>
-              <div className="bm-price-tier">Pro 专业版</div>
+            {/* Pro 月度卡片 */}
+            <div className="bm-price-card">
+              <div className="bm-price-tier">Pro 月度版</div>
               <div className="bm-price-amount">
                 <span className="curr">¥</span>
                 <span className="num">39</span>
-                <span className="per">/ 月（年付折合 ¥24.9/月）</span>
+                <span className="per">/ 月</span>
               </div>
-              <p className="bm-price-note">全功能解锁 · 创作者爆款生产力套件</p>
+              <p className="bm-price-note">按月灵活订阅，随时可退订</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 每月 1,000 积分（可写 78 篇全套爆款笔记）</li>
+                <li><Check size={14} /> 每月 1,000 积分（可写 78 篇全套笔记）</li>
                 <li><Check size={14} /> 全部 11 大工坊功能无限制解锁</li>
-                <li><Check size={14} /> 官方托管 DeepSeek 深度创作模型通道</li>
-                <li><Check size={14} /> 3:4 竖版多图排版导出与一键自动发布</li>
-                <li><Check size={14} /> 一键批量生成一周 7 篇成稿与智能复盘建议</li>
+                <li><Check size={14} /> 官方托管大模型高速创作通道</li>
+                <li><Check size={14} /> 3:4 竖版多图排版导出与发布助手</li>
+                <li><Check size={14} /> 一键批量生成一周 7 篇成稿与复盘</li>
               </ul>
-              <button className="bm-btn-primary" onClick={onUpgrade}>
-                立即升级 Pro
+              <button className="bm-btn-outline" onClick={() => onUpgrade("monthly")}>
+                开通 Pro 月度版
               </button>
             </div>
 
-            {/* Team / Enterprise 卡片 */}
-            <div className="bm-price-card">
-              <div className="bm-price-tier">Team 矩阵专业版</div>
+            {/* Pro 年度卡片（突出推荐） */}
+            <div className="bm-price-card featured">
+              <div className="bm-featured-ribbon">年付省 36% · 推荐</div>
+              <div className="bm-price-tier">Pro 年度版</div>
               <div className="bm-price-amount">
                 <span className="curr">¥</span>
-                <span className="num">99</span>
-                <span className="per">/ 月（年付 ¥799 / 年）</span>
+                <span className="num">299</span>
+                <span className="per">/ 年（折合 ¥24.9 / 月）</span>
               </div>
-              <p className="bm-price-note">适合工作室、机构与矩阵操盘手</p>
+              <p className="bm-price-note">全年创作更划算 · 创作者主力选择</p>
               <ul className="bm-price-features">
-                <li><Check size={14} /> 每月 3,000 积分（可写 230 篇全套爆款）</li>
-                <li><Check size={14} /> 多成员团队协作空间与内容资产共享</li>
-                <li><Check size={14} /> 批量内容生产工作流与团队授权</li>
-                <li><Check size={14} /> 专属工程师一对一保障支持</li>
+                <li><Check size={14} /> 连续 12 个月，每月重置 1,000 积分</li>
+                <li><Check size={14} /> 全部 11 大工坊功能无限制解锁</li>
+                <li><Check size={14} /> 专享官方大模型高并发加速通道</li>
+                <li><Check size={14} /> 3:4 竖版多图排版导出与发布助手</li>
+                <li><Check size={14} /> 批量周更成稿与全盘数据复盘建议</li>
               </ul>
-              <button
-                className="bm-btn-outline"
-                onClick={() => window.open("mailto:support@followaigc.com?subject=Team矩阵版咨询")}
-              >
-                咨询开通
+              <button className="bm-btn-primary" onClick={() => onUpgrade("yearly")}>
+                开通 Pro 年度版
               </button>
             </div>
           </div>
@@ -804,9 +803,9 @@ export function PortalHome({
               <div className="bm-footer-col">
                 <h5>控制台</h5>
                 <a onClick={() => onEnterConsole("dashboard")}>工作台首页</a>
-                <a onClick={() => onEnterConsole("library")}>内容资产库</a>
+                <a onClick={() => onEnterConsole("library")}>内容库</a>
                 <a onClick={() => onEnterConsole("ranking")}>热帖排行榜</a>
-                <a onClick={() => onEnterConsole("settings")}>账号与算力设置</a>
+                <a onClick={() => onEnterConsole("settings")}>账号与设置</a>
               </div>
               <div className="bm-footer-col">
                 <h5>生态与支持</h5>

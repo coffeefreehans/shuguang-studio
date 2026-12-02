@@ -19,8 +19,8 @@ export function CreditsRuleModal({
 
   const plan = state.plan as Plan;
   const used = state.generateCount;
-  const quota = getQuota(plan, "content.generate");
-  const remaining = quotaRemaining(plan, "content.generate", used);
+  const quota = getQuota(plan, "content.generate", state.quotaOverride);
+  const remaining = quotaRemaining(plan, "content.generate", used, state.quotaOverride);
   const percent = Math.min(100, Math.round((used / Math.max(1, quota)) * 100));
 
   const filteredRules = FEATURE_CREDIT_RULES.filter((r) => {

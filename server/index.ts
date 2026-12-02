@@ -4,7 +4,14 @@ import path from "node:path";
 import { getQuota, hasCapability, quotaRemaining } from "../src/domain/entitlements";
 import type { Plan } from "../src/domain/types";
 import type { CaseTemplate } from "../src/domain/case";
-import { hashPassword, newToken, verifyPassword } from "./auth";
+import {
+  hashPassword,
+  isValidEmail,
+  newToken,
+  validateRegistrationInput,
+  verifyCodeRecord,
+  verifyPassword,
+} from "./auth";
 import {
   addMember,
   cancelExpiredOrders,
@@ -46,6 +53,7 @@ import {
   saveVerificationCode,
   setGenerateCount,
   setUserPlan,
+  setUserQuotaOverride,
   totalRevenue,
   updateUserPassword,
   type UserRow,
@@ -211,11 +219,30 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
+function getUserQuota(user: UserRow): number {
+  const plan = (VALID_PLANS.includes(user.plan as Plan)
+    ? user.plan
+    : "free") as Plan;
+  return getQuota(plan, "content.generate", user.quota_override ?? null);
+}
+
+function getUserRemaining(user: UserRow): number {
+  const plan = (VALID_PLANS.includes(user.plan as Plan)
+    ? user.plan
+    : "free") as Plan;
+  return quotaRemaining(
+    plan,
+    "content.generate",
+    user.generate_count,
+    user.quota_override ?? null,
+  );
+}
+
 function userPayload(user: UserRow) {
   const plan = (VALID_PLANS.includes(user.plan as Plan)
     ? user.plan
     : "free") as Plan;
-  const quota = getQuota(plan, "content.generate");
+  const quota = getUserQuota(user);
   const sub = latestActiveSubscription(user.id);
   const poolModels = getPoolModels();
   const creditsUsed = Math.round(user.generate_count * 10) / 10;
@@ -228,6 +255,7 @@ function userPayload(user: UserRow) {
     creditsRemaining,
     generateCount: creditsUsed,
     quota,
+    quotaOverride: user.quota_override ?? null,
     remaining: creditsRemaining,
     subscription: sub
       ? { plan: sub.plan, expiresAt: sub.expires_at }
@@ -579,19 +607,29 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "注册/登录尝试过于频繁，请 5 分钟后再试");
       }
       const body = await readJson(req);
-      const email = String(body.email ?? "").trim().toLowerCase();
-      const password = String(body.password ?? "");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return sendError(res, 400, "邮箱格式不正确");
+      const parsed = validateRegistrationInput({
+        email: String(body.email ?? ""),
+        password: String(body.password ?? ""),
+        confirmPassword: String(body.confirmPassword ?? ""),
+        code: String(body.code ?? ""),
+      });
+      if (!parsed.ok) {
+        return sendError(res, 400, parsed.error);
       }
-      if (password.length < 6) {
-        return sendError(res, 400, "密码至少 6 位");
-      }
-      if (findUserByEmail(email)) {
+      if (findUserByEmail(parsed.email)) {
         return sendError(res, 409, "该邮箱已注册");
       }
-      const { salt, hash } = hashPassword(password);
-      const user = createUser(email, hash, salt);
+      const codeCheck = verifyCodeRecord(
+        findVerificationCode(parsed.email),
+        parsed.code,
+        "register",
+      );
+      if (!codeCheck.ok) {
+        return sendError(res, 400, codeCheck.error);
+      }
+      deleteVerificationCode(parsed.email);
+      const { salt, hash } = hashPassword(String(body.password ?? ""));
+      const user = createUser(parsed.email, hash, salt);
       const token = startSession(user.id);
       send(res, 200, { token, user: userPayload(user) });
       return;
@@ -616,17 +654,26 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
 
     if (method === "POST" && pathname === "/api/auth/send-code") {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`send-code:${ip}`, 15, 5 * 60 * 1000)) {
+        return sendError(res, 429, "验证码请求过于频繁，请 5 分钟后再试");
+      }
       const body = await readJson(req);
       const email = String(body.email ?? "").trim().toLowerCase();
-      const type = String(body.type ?? "reset");
-      if (!email || !email.includes("@")) {
+      const rawType = String(body.type ?? "reset");
+      if (rawType !== "reset" && rawType !== "register") {
+        return sendError(res, 400, "验证码类型无效");
+      }
+      const type = rawType;
+      if (!isValidEmail(email)) {
         return sendError(res, 400, "请输入有效的邮箱地址");
       }
-      if (type === "reset") {
-        const user = findUserByEmail(email);
-        if (!user) {
-          return sendError(res, 404, "该邮箱尚未注册，请核对邮箱或直接点击「注册」");
-        }
+      const existingUser = findUserByEmail(email);
+      if (type === "reset" && !existingUser) {
+        return sendError(res, 404, "该邮箱尚未注册，请核对邮箱或直接点击「注册」");
+      }
+      if (type === "register" && existingUser) {
+        return sendError(res, 409, "该邮箱已注册，请直接登录或找回密码");
       }
 
       // 防频繁发送限制：60 秒内只能发送一次
@@ -638,10 +685,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
       // 生成 6 位随机数字验证码（有效期 10 分钟）
       const code = String(Math.floor(100000 + Math.random() * 900000));
-      saveVerificationCode(email, code, Date.now() + 10 * 60 * 1000);
+      saveVerificationCode(email, code, Date.now() + 10 * 60 * 1000, type);
 
       // 通过 support@followaigc.com 真实邮件通道（Resend / Cloud-Mail / SMTP / 开发测试控制台）分发
-      const mailResult = await sendVerificationEmail(email, code);
+      const mailResult = await sendVerificationEmail(email, code, type);
 
       send(res, 200, {
         ok: true,
@@ -688,12 +735,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       let targetUserId: number | null = null;
 
       if (code && email) {
-        const record = findVerificationCode(email);
-        if (!record || record.expires_at < Date.now()) {
-          return sendError(res, 400, "验证码已过期或不存在，请重新发送验证码");
-        }
-        if (record.code !== code) {
-          return sendError(res, 400, "验证码错误，请重新输入");
+        const codeCheck = verifyCodeRecord(findVerificationCode(email), code, "reset");
+        if (!codeCheck.ok) {
+          return sendError(res, 400, codeCheck.error);
         }
         const user = findUserByEmail(email);
         if (!user) {
@@ -769,7 +813,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       const plan = user.plan as Plan;
       const requiredCredits = FEATURE_CREDITS.topics; // 10 积分
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+      if (getUserRemaining(user) < requiredCredits) {
         return sendError(res, 402, `积分不足（生成选题需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const body = await readJson(req);
@@ -794,7 +838,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       const plan = user.plan as Plan;
       const requiredCredits = FEATURE_CREDITS.writer; // 20 积分
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+      if (getUserRemaining(user) < requiredCredits) {
         return sendError(res, 402, `积分不足（生成笔记成稿需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const body = await readJson(req);
@@ -831,7 +875,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       }
       const plan = user.plan as Plan;
       const requiredCredits = FEATURE_CREDITS.writer; // 20 积分
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+      if (getUserRemaining(user) < requiredCredits) {
         return sendError(res, 402, `积分不足（生成笔记成稿需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const body = await readJson(req);
@@ -907,7 +951,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           ? (rawCase as CaseTemplate)
           : undefined;
       const requiredCredits = FEATURE_CREDITS.writer_batch; // 120 积分
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+      if (getUserRemaining(user) < requiredCredits) {
         return sendError(res, 402, `积分不足（批量生成一周需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       const topics = await provider.generateTopics(profile, goal, count);
@@ -932,6 +976,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         const message = err instanceof Error ? err.message : "采集失败";
         if (message.includes("NEED_CONNECT")) {
           send(res, 200, { notes: [], connected: false, message: "请先连接你的小红书号" });
+        } else if (/Page crashed|Target closed|Session closed|Browser has been closed/i.test(message)) {
+          sendError(res, 409, "创作者中心页面加载异常，请点击重试");
         } else {
           sendError(res, 409, message);
         }
@@ -957,7 +1003,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         const qrCode = await getCreatorLoginQr(user.id);
         send(res, 200, { qrCode });
       } catch (err) {
-        sendError(res, 409, err instanceof Error ? err.message : "二维码获取失败");
+        const message = err instanceof Error ? err.message : "二维码获取失败";
+        sendError(
+          res,
+          409,
+          /Page crashed|Target closed|Session closed|Browser has been closed/i.test(message)
+            ? "创作者中心登录页加载异常，请点击重试"
+            : message,
+        );
       }
       return;
     }
@@ -1059,7 +1112,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const engine = getToolMeta(toolId).engine;
       const isAiTool = engine === "ai" || engine === "free+ai";
       const requiredCredits = isAiTool ? getFeatureCreditAmount(toolId) : 0;
-      if (isAiTool && quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+      if (isAiTool && getUserRemaining(user) < requiredCredits) {
         return sendError(res, 402, `积分不足（本次调用需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
       let call: ToolCall;
@@ -1088,12 +1141,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (method === "POST" && pathname === "/api/cases/extract") {
       const user = authUser(req);
       const body = await readJson(req);
+      const caseDomain = await import("../src/domain/case");
       const title = String(body.title ?? "").trim();
       const content = String(body.content ?? "").trim();
       const categoryLabel = String(body.categoryLabel ?? "小红书爆款").trim();
-      const sourceUrl = String(body.sourceUrl ?? "").trim();
+      const rawSourceUrl = String(body.sourceUrl ?? "").trim();
+      const sourceUrl = rawSourceUrl || caseDomain.extractUrlFromText(`${title} ${content}`) || "";
       const authorName = String(body.authorName ?? "").trim();
       const heatScore = Number(body.heatScore ?? 88);
+      const rawNoteId = String(body.sourceNoteId ?? "").trim();
+      const sourceNoteId = rawNoteId || (sourceUrl ? caseDomain.extractNoteIdFromUrl(sourceUrl) : undefined);
+      const sourceCategory = String(body.sourceCategory ?? "").trim() || undefined;
 
       if (!title && !content) {
         return sendError(res, 400, "标题或正文内容不能为空");
@@ -1102,20 +1160,22 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const plan = user.plan as Plan;
       if (plan === "free" || getPoolModels().length === 0) {
         // 免费版或未配置官方模型：降级使用本地确定性拆解
-        const extracted = (await import("../src/domain/case")).extractCaseLocal({
+        const extracted = caseDomain.extractCaseLocal({
           title: title || content.slice(0, 30),
           body: content,
           categoryLabel,
           heatScore,
-          sourceUrl,
+          sourceUrl: sourceUrl || undefined,
           authorName,
+          sourceNoteId,
+          sourceCategory,
         });
         send(res, 200, { caseTemplate: extracted });
         return;
       }
 
       const requiredCredits = FEATURE_CREDITS.case_extract; // 10 积分
-      if (quotaRemaining(plan, "content.generate", user.generate_count) < requiredCredits) {
+      if (getUserRemaining(user) < requiredCredits) {
         return sendError(res, 402, `积分不足（案例结构拆解需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
 
@@ -1172,9 +1232,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           heat: Math.min(100, Math.max(70, Math.round(heatScore > 1000 ? 90 + Math.log10(heatScore) : heatScore))),
           builtin: false,
           sourceTitle: title,
-          sourceUrl,
+          sourceUrl: sourceUrl || undefined,
           sourceAuthor: authorName,
           sourceHeat: heatScore,
+          sourceNoteId,
+          sourceCategory,
         };
 
         incrementGenerateCount(user.id, requiredCredits);
@@ -1182,13 +1244,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return;
       } catch (extractErr) {
         // 大模型提取失败时无缝降级为本地规则提炼，保证业务不中断
-        const fallback = (await import("../src/domain/case")).extractCaseLocal({
+        const fallback = caseDomain.extractCaseLocal({
           title: title || content.slice(0, 30),
           body: content,
           categoryLabel,
           heatScore,
-          sourceUrl,
+          sourceUrl: sourceUrl || undefined,
           authorName,
+          sourceNoteId,
+          sourceCategory,
         });
         send(res, 200, { caseTemplate: fallback });
         return;
@@ -1594,11 +1658,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
       const users = listUsers().map((u) => {
         const sub = latestActiveSubscription(u.id);
+        const quota = getUserQuota(u);
+        const creditsUsed = Math.round(u.generate_count * 10) / 10;
         return {
           id: u.id,
           email: u.email,
           plan: u.plan,
-          generateCount: u.generate_count,
+          generateCount: creditsUsed,
+          quota,
+          remaining: Math.max(0, Math.round((quota - creditsUsed) * 10) / 10),
+          quotaOverride: u.quota_override ?? null,
           createdAt: u.created_at,
           subscriptionExpiresAt: sub ? sub.expires_at : null,
         };
@@ -1614,13 +1683,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const targetUserId = Number(adminUserPlanMatch[1]);
       const body = await readJson(req);
       const plan = String(body.plan ?? "pro") as Plan;
+      if (!VALID_PLANS.includes(plan)) {
+        return sendError(res, 400, "无效的套餐");
+      }
       const months = Number(body.months ?? 12);
       const targetUser = findUserById(targetUserId);
       if (!targetUser) return sendError(res, 404, "用户不存在");
 
       const oldSub = latestActiveSubscription(targetUserId);
       if (oldSub) expireSubscription(oldSub.id);
-      createSubscription(targetUserId, plan, expiresFrom(Date.now(), months));
+      if (plan !== "free") {
+        createSubscription(targetUserId, plan, expiresFrom(Date.now(), months));
+      }
       setUserPlan(targetUserId, plan);
       setGenerateCount(targetUserId, 0);
       send(res, 200, {
@@ -1649,31 +1723,35 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
-    const planMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/plan$/);
-    if (method === "POST" && planMatch) {
-      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
-      const id = Number(planMatch[1]);
-      const body = await readJson(req);
-      const plan = String(body.plan ?? "");
-      if (!VALID_PLANS.includes(plan as Plan)) {
-        return sendError(res, 400, "无效的套餐");
-      }
-      setUserPlan(id, plan);
-      send(res, 200, { ok: true });
-      return;
-    }
-
     const quotaMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/quota$/);
     if (method === "POST" && quotaMatch) {
       if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
       const id = Number(quotaMatch[1]);
+      const targetUser = findUserById(id);
+      if (!targetUser) return sendError(res, 404, "用户不存在");
       const body = await readJson(req);
-      const count = Number(body.count ?? 0);
-      if (!Number.isFinite(count) || count < 0) {
-        return sendError(res, 400, "无效的额度");
+
+      if (body.quota !== undefined) {
+        if (body.quota === null) {
+          setUserQuotaOverride(id, null);
+        } else {
+          const nextQuota = Number(body.quota);
+          if (!Number.isFinite(nextQuota) || nextQuota < 0) {
+            return sendError(res, 400, "无效的额度");
+          }
+          setUserQuotaOverride(id, Math.round(nextQuota));
+        }
       }
-      setGenerateCount(id, count);
-      send(res, 200, { ok: true });
+
+      if (body.used !== undefined || body.count !== undefined) {
+        const used = Number(body.used ?? body.count);
+        if (!Number.isFinite(used) || used < 0) {
+          return sendError(res, 400, "无效的已用额度");
+        }
+        setGenerateCount(id, Math.round(used * 10) / 10);
+      }
+
+      send(res, 200, { ok: true, user: userPayload(findUserById(id)!) });
       return;
     }
 

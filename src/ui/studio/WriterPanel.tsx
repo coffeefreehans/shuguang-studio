@@ -6,7 +6,7 @@ import { hasCapability } from "../../domain/entitlements";
 import { checkCompliance, type ComplianceIssue } from "../../domain/compliance";
 import { rewriteDeAI } from "../../domain/xhs/deai";
 import { GOALS, type ContentGoal, type Note } from "../../domain/types";
-import { BUILTIN_CASES, type CaseTemplate } from "../../domain/case";
+import { BUILTIN_CASES, getCaseCategory, type CaseTemplate } from "../../domain/case";
 import type { WriterResult } from "../../domain/xhs/registry";
 import { apiGenerateBatch } from "../../api/client";
 import { getProvider } from "../../providers";
@@ -198,7 +198,11 @@ function handleSave() {
           writingNotes: [],
         }),
       );
-      dispatch({ type: "setGenerate", count: r.usage.generateCount });
+      dispatch({
+        type: "setGenerate",
+        count: r.usage.generateCount,
+        quotaOverride: r.usage.quotaOverride ?? null,
+      });
       env.notify(`已批量生成 ${r.notes.length} 篇内容到内容库`);
     } catch (e) {
       if (is402(e)) env.onUpgrade();
@@ -244,7 +248,7 @@ function handleSave() {
               AI 生成
             </button>
             <button type="button" className={`pill ${writerMode === "manual" ? "active" : ""}`} onClick={() => setWriterMode("manual")}>
-              手动撰写（不用 AI）
+              手动撰写
             </button>
           </div>
         </div>
@@ -278,12 +282,16 @@ function handleSave() {
             <button className={`pill ${caseId === "" ? "active" : ""}`} onClick={() => setCaseId("")}>
               不使用（通用生成）
             </button>
-            {allCases.map((c) => (
-              <button key={c.id} className={`pill ${caseId === c.id ? "active" : ""}`} onClick={() => setCaseId(c.id)}>
-                {c.name}
-                {!c.builtin ? " (热榜拆解)" : ""}
-              </button>
-            ))}
+            {allCases.map((c) => {
+              const kind = getCaseCategory(c);
+              const suffix = kind === "hot" ? " (热榜拆解)" : kind === "custom" ? " (自定义)" : "";
+              return (
+                <button key={c.id} className={`pill ${caseId === c.id ? "active" : ""}`} onClick={() => setCaseId(c.id)}>
+                  {c.name}
+                  {suffix}
+                </button>
+              );
+            })}
           </div>
           {selectedCase && (
             <div className="hint-block mt8">

@@ -3,8 +3,15 @@
  * 数据是私有数据，按平台 userId 隔离会话目录并由账号本人扫码连接；
  * 连接一次后会话持久化，之后抓取全自动。
  */
-import type { Page } from "playwright-core";
-import { withCollectorPage, withUserCollectorPage } from "./xiaohongshu";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { Page, Route } from "playwright-core";
+import {
+  getUserProfilePath,
+  hasActiveUserContext,
+  withCollectorPage,
+  withUserCollectorPage,
+} from "./xiaohongshu";
 
 /** 一条创作者中心笔记数据。 */
 export interface CreatorNoteStats {
@@ -19,11 +26,68 @@ export interface CreatorNoteStats {
 }
 
 const NOTE_MANAGER = "https://creator.xiaohongshu.com/new/note-manager";
+const AUTH_MARKER_FILE = ".creator-auth-state";
+
+function authMarkerPath(userId: number): string {
+  return path.join(getUserProfilePath(userId), AUTH_MARKER_FILE);
+}
+
+function readAuthStateMarker(userId: number): "connected" | "disconnected" | "unknown" {
+  try {
+    const raw = readFileSync(authMarkerPath(userId), "utf8").trim();
+    if (raw === "connected" || raw === "disconnected") return raw;
+  } catch {
+    // marker not present yet
+  }
+  return "unknown";
+}
+
+function writeAuthStateMarker(userId: number | undefined, connected: boolean): void {
+  if (typeof userId !== "number" || userId <= 0) return;
+  try {
+    const dir = getUserProfilePath(userId);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(authMarkerPath(userId), connected ? "connected" : "disconnected", "utf8");
+  } catch {
+    // non-fatal cache write
+  }
+}
+
+/** 未打开活跃会话且磁盘确认未连接时，直接跳过冷启动 Chromium（避免无意义吃光内存）。 */
+function isDefinitelyDisconnected(userId: number | undefined): boolean {
+  if (typeof userId !== "number" || userId <= 0) return false;
+  if (hasActiveUserContext(userId)) return false;
+  const dir = getUserProfilePath(userId);
+  if (!existsSync(dir)) return true;
+  const marker = readAuthStateMarker(userId);
+  if (marker === "disconnected") return true;
+  if (marker === "unknown" && !existsSync(path.join(dir, "Default", "Cookies"))) {
+    return true;
+  }
+  return false;
+}
 
 function runWithPage<T>(userId: number | undefined, action: (page: Page) => Promise<T>): Promise<T> {
   return typeof userId === "number" && userId > 0
     ? withUserCollectorPage(userId, action)
     : withCollectorPage(action);
+}
+
+/** 拦截视频/音频/字体等大体积资源，降低创作者中心页面内存占用，防止容器 OOM 崩溃。 */
+async function withSlimResources<T>(page: Page, fn: () => Promise<T>): Promise<T> {
+  const handler = (route: Route) => {
+    const type = route.request().resourceType();
+    if (type === "media" || type === "font") {
+      return route.abort().catch(() => undefined);
+    }
+    return route.continue().catch(() => undefined);
+  };
+  await page.route("**/*", handler).catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    await page.unroute("**/*", handler).catch(() => undefined);
+  }
 }
 
 function parseCount(raw: unknown): number {
@@ -211,6 +275,9 @@ async function extractNoteStatsFromDom(page: Page): Promise<CreatorNoteStats[]> 
 
 /** 抓取我的号笔记数据；未连接（未登录创作者中心）时抛带提示的错误。 */
 export async function collectMyNoteStats(userId?: number): Promise<CreatorNoteStats[]> {
+  if (isDefinitelyDisconnected(userId)) {
+    throw new Error("NEED_CONNECT");
+  }
   return runWithPage(userId, async (page) => {
     const apiNotes: CreatorNoteStats[] = [];
     const onResponse = async (res: import("playwright-core").Response) => {
@@ -233,31 +300,35 @@ export async function collectMyNoteStats(userId?: number): Promise<CreatorNoteSt
 
     page.on("response", onResponse);
     try {
-      await page.goto(NOTE_MANAGER, { waitUntil: "domcontentloaded", timeout: 30_000 });
-      await page.waitForTimeout(4_000);
+      return await withSlimResources(page, async () => {
+        await page.goto(NOTE_MANAGER, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        await page.waitForTimeout(4_000);
 
-      const block = await checkCreatorSecurityBlock(page);
-      if (block) {
-        throw new Error(`小红书安全限制：${block}`);
-      }
-
-      if (!(await isCreatorLoggedIn(page))) {
-        throw new Error("NEED_CONNECT");
-      }
-
-      // 滚动触发懒加载与接口分页
-      await page.evaluate(() => window.scrollBy(0, 1200));
-      await page.waitForTimeout(1_500);
-
-      if (apiNotes.length > 0) {
-        const dedup = new Map<string, CreatorNoteStats>();
-        for (const item of apiNotes) {
-          if (!dedup.has(item.noteId)) dedup.set(item.noteId, item);
+        const block = await checkCreatorSecurityBlock(page);
+        if (block) {
+          throw new Error(`小红书安全限制：${block}`);
         }
-        return [...dedup.values()].slice(0, 50);
-      }
 
-      return extractNoteStatsFromDom(page);
+        if (!(await isCreatorLoggedIn(page))) {
+          writeAuthStateMarker(userId, false);
+          throw new Error("NEED_CONNECT");
+        }
+        writeAuthStateMarker(userId, true);
+
+        // 滚动触发懒加载与接口分页
+        await page.evaluate(() => window.scrollBy(0, 1200));
+        await page.waitForTimeout(1_500);
+
+        if (apiNotes.length > 0) {
+          const dedup = new Map<string, CreatorNoteStats>();
+          for (const item of apiNotes) {
+            if (!dedup.has(item.noteId)) dedup.set(item.noteId, item);
+          }
+          return [...dedup.values()].slice(0, 50);
+        }
+
+        return extractNoteStatsFromDom(page);
+      });
     } finally {
       page.off("response", onResponse);
     }
@@ -266,10 +337,14 @@ export async function collectMyNoteStats(userId?: number): Promise<CreatorNoteSt
 
 /**
  * 轻量检查创作者中心是否已登录：
+ * 若本地确认未连接且无活跃扫码窗口，直接返回 false，不冷启动 Chromium；
  * 若页面当前正停留在 /login 展示二维码给用户扫，只原地检测是否已自动跳转或已有登录 Cookie，
  * 绝不执行 page.goto 刷新页面导致二维码失效。
  */
 export async function checkCreatorLoginStatus(userId?: number): Promise<boolean> {
+  if (isDefinitelyDisconnected(userId)) {
+    return false;
+  }
   return runWithPage(userId, async (page) => {
     const currentUrl = page.url();
     if (currentUrl.includes("creator.xiaohongshu.com/login")) {
@@ -279,19 +354,28 @@ export async function checkCreatorLoginStatus(userId?: number): Promise<boolean>
         Boolean(c.value),
       );
       if (hasToken) {
+        writeAuthStateMarker(userId, true);
         return true;
       }
       await page.waitForTimeout(200);
-      return !page.url().includes("/login") && page.url().includes("creator.xiaohongshu.com");
+      const redirected = !page.url().includes("/login") && page.url().includes("creator.xiaohongshu.com");
+      if (redirected) writeAuthStateMarker(userId, true);
+      return redirected;
     }
 
     if (currentUrl.includes("creator.xiaohongshu.com")) {
-      return isCreatorLoggedIn(page);
+      const loggedIn = await isCreatorLoggedIn(page);
+      writeAuthStateMarker(userId, loggedIn);
+      return loggedIn;
     }
 
-    await page.goto(NOTE_MANAGER, { waitUntil: "domcontentloaded", timeout: 25_000 }).catch(() => undefined);
-    await page.waitForTimeout(2_500);
-    return isCreatorLoggedIn(page);
+    return withSlimResources(page, async () => {
+      await page.goto(NOTE_MANAGER, { waitUntil: "domcontentloaded", timeout: 25_000 }).catch(() => undefined);
+      await page.waitForTimeout(2_500);
+      const loggedIn = await isCreatorLoggedIn(page);
+      writeAuthStateMarker(userId, loggedIn);
+      return loggedIn;
+    });
   });
 }
 
@@ -300,71 +384,75 @@ export async function checkCreatorLoginStatus(userId?: number): Promise<boolean>
  * 返回二维码 dataURL；已登录直接返回空串。
  */
 export async function getCreatorLoginQr(userId?: number): Promise<string> {
-  return runWithPage(userId, async (page) => {
-    await page.goto(NOTE_MANAGER, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.waitForTimeout(3_500);
+  return runWithPage(userId, async (page) =>
+    withSlimResources(page, async () => {
+      await page.goto(NOTE_MANAGER, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForTimeout(3_500);
 
-    const block = await checkCreatorSecurityBlock(page);
-    if (block) {
-      throw new Error(`小红书安全限制：${block}`);
-    }
-
-    if (await isCreatorLoggedIn(page)) {
-      return ""; // 已连接
-    }
-
-    // 创作者中心默认落在「短信登录」，右上角二维码切页按钮为 img.css-wemwzq（64x64）
-    const switchSelectors = [
-      "img.css-wemwzq",
-      "[class*=login] img[src^='data:image/png']",
-      "text=二维码登录",
-      "text=扫码登录",
-    ];
-    for (const sel of switchSelectors) {
-      const el = page.locator(sel).first();
-      if (await el.count()) {
-        await el.click({ timeout: 3_000 }).catch(() => undefined);
-        await page.waitForTimeout(2_000);
-        const switched = await page
-          .evaluate(() => (document.body?.innerText ?? "").includes("扫一扫"))
-          .catch(() => false);
-        if (switched) break;
+      const block = await checkCreatorSecurityBlock(page);
+      if (block) {
+        throw new Error(`小红书安全限制：${block}`);
       }
-    }
 
-    // 优先直接读取高清 Base64 二维码原图（img.css-1lhmg90 等 120px~240px 方图）
-    const qrSrc = await page
-      .evaluate(() => {
-        const imgs = [...document.querySelectorAll("img")];
-        const candidate = imgs.find((img) => {
-          const r = img.getBoundingClientRect();
-          return (
-            r.width >= 100 &&
-            r.height >= 100 &&
-            Math.abs(r.width - r.height) < 20 &&
-            (img.src.startsWith("data:image/") || img.className.includes("1lhmg90") || img.className.includes("qr"))
-          );
-        });
-        return candidate?.src ?? "";
-      })
-      .catch(() => "");
-    if (qrSrc && qrSrc.startsWith("data:image/")) {
-      return qrSrc;
-    }
+      if (await isCreatorLoggedIn(page)) {
+        writeAuthStateMarker(userId, true);
+        return ""; // 已连接
+      }
+      writeAuthStateMarker(userId, false);
 
-    const qr = page
-      .locator("img.css-1lhmg90, img[class*=qr], img[src*='qrcode'], [class*=qrcode] img, canvas[class*=qr]")
-      .first();
-    if (await qr.count()) {
-      const buf = await qr.screenshot({ timeout: 10_000 }).catch(() => null);
-      if (buf) return `data:image/png;base64,${buf.toString("base64")}`;
-    }
+      // 创作者中心默认落在「短信登录」，右上角二维码切页按钮为 img.css-wemwzq（64x64）
+      const switchSelectors = [
+        "img.css-wemwzq",
+        "[class*=login] img[src^='data:image/png']",
+        "text=二维码登录",
+        "text=扫码登录",
+      ];
+      for (const sel of switchSelectors) {
+        const el = page.locator(sel).first();
+        if (await el.count()) {
+          await el.click({ timeout: 3_000 }).catch(() => undefined);
+          await page.waitForTimeout(2_000);
+          const switched = await page
+            .evaluate(() => (document.body?.innerText ?? "").includes("扫一扫"))
+            .catch(() => false);
+          if (switched) break;
+        }
+      }
 
-    // 兜底：截取登录卡片区域（避免整页 1440x900 过小看不清）
-    const loginCard = page.locator("[class*=login-box], [class*=login-container], form").first();
-    const buf = (await loginCard.count())
-      ? await loginCard.screenshot({ timeout: 10_000 }).catch(() => null)
-      : await page.screenshot({ timeout: 10_000 }).catch(() => null);
-    return buf ? `data:image/png;base64,${buf.toString("base64")}` : "";
-  });
+      // 优先直接读取高清 Base64 二维码原图（img.css-1lhmg90 等 120px~240px 方图）
+      const qrSrc = await page
+        .evaluate(() => {
+          const imgs = [...document.querySelectorAll("img")];
+          const candidate = imgs.find((img) => {
+            const r = img.getBoundingClientRect();
+            return (
+              r.width >= 100 &&
+              r.height >= 100 &&
+              Math.abs(r.width - r.height) < 20 &&
+              (img.src.startsWith("data:image/") || img.className.includes("1lhmg90") || img.className.includes("qr"))
+            );
+          });
+          return candidate?.src ?? "";
+        })
+        .catch(() => "");
+      if (qrSrc && qrSrc.startsWith("data:image/")) {
+        return qrSrc;
+      }
+
+      const qr = page
+        .locator("img.css-1lhmg90, img[class*=qr], img[src*='qrcode'], [class*=qrcode] img, canvas[class*=qr]")
+        .first();
+      if (await qr.count()) {
+        const buf = await qr.screenshot({ timeout: 10_000 }).catch(() => null);
+        if (buf) return `data:image/png;base64,${buf.toString("base64")}`;
+      }
+
+      // 兜底：截取登录卡片区域（避免整页 1440x900 过小看不清）
+      const loginCard = page.locator("[class*=login-box], [class*=login-container], form").first();
+      const buf = (await loginCard.count())
+        ? await loginCard.screenshot({ timeout: 10_000 }).catch(() => null)
+        : await page.screenshot({ timeout: 10_000 }).catch(() => null);
+      return buf ? `data:image/png;base64,${buf.toString("base64")}` : "";
+    }),
+  );
 }

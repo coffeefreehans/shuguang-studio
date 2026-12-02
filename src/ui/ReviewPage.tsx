@@ -43,6 +43,7 @@ export function ReviewPage({
   const { notes, records } = state;
 
   const published = notes.filter((n) => n.status === "published");
+  const [syncStatus, setSyncStatus] = useState<"checking" | "connected" | "disconnected">("checking");
   const [targetId, setTargetId] = useState<string>(presetNoteId ?? "");
   const [manualOpen, setManualOpen] = useState(Boolean(presetNoteId));
   const [form, setForm] = useState(EMPTY_FORM);
@@ -105,7 +106,7 @@ export function ReviewPage({
 
   return (
     <div>
-      <ReviewSyncBanner notify={notify} onNavigate={onNavigate} />
+      <ReviewSyncBanner notify={notify} onNavigate={onNavigate} onStatusChange={setSyncStatus} />
       
       <div className="page-head">
         <div>
@@ -122,6 +123,8 @@ export function ReviewPage({
           if (onOpenTool) onOpenTool(toolId);
           else onNavigate("generate");
         }}
+        onConnectAccount={() => onNavigate("settings")}
+        syncStatus={syncStatus}
         subTab={subTab as CreatorDashboardSubTab}
         onSubTabChange={onSubTabChange}
       />

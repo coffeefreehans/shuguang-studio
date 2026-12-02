@@ -1,6 +1,6 @@
 /** 复盘页 / 设置页：我的号数据自动同步卡片（连接 → 一键/自动拉取 → 匹配回填与导入）。 */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, LoaderCircle, RefreshCw } from "lucide-react";
+import { CheckCircle2, Download, LoaderCircle, QrCode, RefreshCw } from "lucide-react";
 import {
   apiMyNotes,
   apiMyNotesQr,
@@ -16,17 +16,32 @@ import {
   toPerformanceRecord,
 } from "../domain/xhs/autoSync";
 
+type ConnStatus = "checking" | "disconnected" | "connected";
+
 type SyncState =
   | { phase: "idle" }
+  | { phase: "loadingQr" }
   | { phase: "syncing" }
   | { phase: "qr"; qrCode: string }
   | { phase: "done"; matched: number; added: number; unmatched: CreatorNoteStats[] }
   | { phase: "error"; message: string };
 
+function formatSyncError(err: unknown, fallback: string): string {
+  const msg = err instanceof Error ? err.message : fallback;
+  if (/Page crashed|Target closed|Session closed|Browser has been closed/i.test(msg)) {
+    return "创作者中心页面加载异常，请点击重试（若多次失败请稍等片刻再试）";
+  }
+  if (/Timeout/i.test(msg)) {
+    return "连接小红书创作者中心超时，请稍后重试";
+  }
+  return msg || fallback;
+}
+
 export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
   const { state, dispatch } = useStore();
   const profile = getActiveProfile(state);
   const token = state.auth?.token ?? "";
+  const [connStatus, setConnStatus] = useState<ConnStatus>("checking");
   const [syncState, setSyncState] = useState<SyncState>({ phase: "idle" });
 
   const runSync = useCallback(async (silent = false): Promise<SyncState> => {
@@ -37,11 +52,13 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
     try {
       const resp = await apiMyNotes(token);
       if (!resp.connected) {
+        setConnStatus("disconnected");
         const qr = await apiMyNotesQr(token);
         return qr.qrCode
           ? { phase: "qr", qrCode: qr.qrCode }
           : { phase: "error", message: "获取登录二维码失败，请稍后重试" };
       }
+      setConnStatus("connected");
       if (resp.notes.length === 0) {
         return { phase: "done", matched: 0, added: 0, unmatched: [] };
       }
@@ -57,36 +74,62 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
       }
       return { phase: "done", matched: matched.length, added, unmatched };
     } catch (e) {
-      return { phase: "error", message: e instanceof Error ? e.message : "同步失败" };
+      return { phase: "error", message: formatSyncError(e, "同步失败") };
     }
   }, [token, state.notes, state.records, dispatch]);
 
-  const refreshQr = useCallback(async () => {
-    if (!token) return;
-    setSyncState({ phase: "syncing" });
+  const startConnectQr = useCallback(async () => {
+    if (!token) {
+      setSyncState({ phase: "error", message: "请先登录账号后再连接小红书创作者中心" });
+      return;
+    }
+    setSyncState({ phase: "loadingQr" });
     try {
       const qr = await apiMyNotesQr(token);
       if (!qr.qrCode) {
-        // 说明服务端实际上已连接成功，直接同步
+        // 说明服务端实际上已连接成功，直接进入首次同步
+        setConnStatus("connected");
         setSyncState(await runSync(false));
         return;
       }
+      setConnStatus("disconnected");
       setSyncState({ phase: "qr", qrCode: qr.qrCode });
     } catch (e) {
-      setSyncState({ phase: "error", message: e instanceof Error ? e.message : "刷新二维码失败" });
+      setSyncState({ phase: "error", message: formatSyncError(e, "获取登录二维码失败") });
     }
   }, [token, runSync]);
 
-  // 已连接时：挂载后静默检查并拉取一次
+  // 挂载时先轻量检测连接状态：未连接时不拉取笔记也不弹窗，只有已连接才静默同步一次
   useEffect(() => {
-    if (!token) return;
-    runSync(true).then((result) => {
-      if (result.phase === "done") {
-        if (result.added > 0) notify(`已自动同步 ${result.added} 篇笔记的真实数据`);
-        setSyncState(result);
-      }
-      // 未连接（qr）与错误：保留 idle，不打扰用户，点「立即同步」时再展示
-    });
+    if (!token) {
+      setConnStatus("disconnected");
+      setSyncState({ phase: "idle" });
+      return;
+    }
+    let cancelled = false;
+    setConnStatus("checking");
+    apiMyNotesStatus(token)
+      .then(async (statusRes) => {
+        if (cancelled) return;
+        if (!statusRes.connected) {
+          setConnStatus("disconnected");
+          setSyncState({ phase: "idle" });
+          return;
+        }
+        setConnStatus("connected");
+        const result = await runSync(true);
+        if (cancelled) return;
+        if (result.phase === "done") {
+          if (result.added > 0) notify(`已自动同步 ${result.added} 篇笔记的真实数据`);
+          setSyncState(result);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setConnStatus("disconnected");
+      });
+    return () => {
+      cancelled = true;
+    };
     // 仅在 token 变更或挂载时执行
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
@@ -98,6 +141,7 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
       const statusRes = await apiMyNotesStatus(token).catch(() => null);
       if (statusRes?.connected) {
         window.clearInterval(timer);
+        setConnStatus("connected");
         notify("连接成功，开始同步数据");
         const result = await runSync(false);
         setSyncState(result);
@@ -134,31 +178,68 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
     notify(`已导入 ${importedCount} 篇小红书历史笔记及真实数据`);
   }
 
+  const busy = syncState.phase === "syncing" || syncState.phase === "loadingQr";
+
   return (
     <div className="card card-pad">
       <div className="row-between" style={{ gap: 8 }}>
-        <h2 className="card-title mb0">
-          <RefreshCw size={15} aria-hidden style={{ verticalAlign: -2, marginRight: 6 }} />
-          数据自动同步
-        </h2>
-        <button
-          className="btn btn-sm btn-primary"
-          style={{ flexShrink: 0 }}
-          onClick={async () => setSyncState(await runSync(false))}
-          disabled={syncState.phase === "syncing"}
-        >
-          {syncState.phase === "syncing" ? (
-            <>
-              <LoaderCircle size={14} className="ranking-spinner" aria-hidden />
-              同步中…
-            </>
-          ) : (
-            "立即同步"
+        <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <h2 className="card-title mb0">
+            <RefreshCw size={15} aria-hidden style={{ verticalAlign: -2, marginRight: 6 }} />
+            数据自动同步
+          </h2>
+          {connStatus === "connected" && (
+            <span className="badge badge-green">已连接</span>
           )}
-        </button>
+          {connStatus === "disconnected" && syncState.phase !== "qr" && (
+            <span className="badge">未连接</span>
+          )}
+        </div>
+        {connStatus === "connected" ? (
+          <button
+            className="btn btn-sm btn-primary"
+            style={{ flexShrink: 0 }}
+            onClick={async () => setSyncState(await runSync(false))}
+            disabled={busy || connStatus !== "connected"}
+          >
+            {syncState.phase === "syncing" ? (
+              <>
+                <LoaderCircle size={14} className="ranking-spinner" aria-hidden />
+                同步中…
+              </>
+            ) : (
+              "立即同步"
+            )}
+          </button>
+        ) : (
+          <button
+            className="btn btn-sm btn-primary"
+            style={{ flexShrink: 0 }}
+            onClick={startConnectQr}
+            disabled={busy || connStatus === "checking" || syncState.phase === "qr"}
+          >
+            {connStatus === "checking" ? (
+              "检测中…"
+            ) : syncState.phase === "loadingQr" ? (
+              <>
+                <LoaderCircle size={14} className="ranking-spinner" aria-hidden />
+                获取二维码…
+              </>
+            ) : syncState.phase === "qr" ? (
+              "等待扫码…"
+            ) : (
+              <>
+                <QrCode size={14} aria-hidden />
+                扫码连接小红书号
+              </>
+            )}
+          </button>
+        )}
       </div>
       <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>
-        连接你的小红书号后，每次打开数据看板自动拉取创作者中心的真实数据（曝光/点赞/收藏/评论），按标题匹配回填。
+        {connStatus === "connected"
+          ? "已连接你的小红书创作者中心，每次打开数据看板自动拉取真实数据（曝光/点赞/收藏/评论），按标题匹配回填。"
+          : "尚未连接小红书号。请先扫码连接你的小红书创作者中心，连接后才会自动拉取并回填笔记真实数据。"}
       </p>
 
       {syncState.phase === "qr" && (
@@ -174,7 +255,7 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
               仅用于读取你的笔记表现数据并自动回填；连接成功后自动检测并同步，无需重复扫码。
             </div>
             <div className="row mt10" style={{ gap: 8 }}>
-              <button type="button" className="btn btn-xs btn-secondary" onClick={refreshQr}>
+              <button type="button" className="btn btn-xs btn-secondary" onClick={startConnectQr}>
                 <RefreshCw size={12} aria-hidden />
                 刷新二维码
               </button>
@@ -237,9 +318,11 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
 export function ReviewSyncBanner({
   notify,
   onNavigate,
+  onStatusChange,
 }: {
   notify: (msg: string) => void;
   onNavigate: (page: "settings") => void;
+  onStatusChange?: (status: "checking" | "connected" | "disconnected") => void;
 }) {
   const { state, dispatch } = useStore();
   const profile = getActiveProfile(state);
@@ -248,16 +331,24 @@ export function ReviewSyncBanner({
   const [syncing, setSyncing] = useState(false);
   const [lastSummary, setLastSummary] = useState<string>("");
 
+  const updateStatus = useCallback(
+    (next: "checking" | "connected" | "disconnected") => {
+      setStatus(next);
+      onStatusChange?.(next);
+    },
+    [onStatusChange],
+  );
+
   const performSync = useCallback(async (silent: boolean) => {
     if (!token) return;
     if (!silent) setSyncing(true);
     try {
       const resp = await apiMyNotes(token);
       if (!resp.connected) {
-        setStatus("disconnected");
+        updateStatus("disconnected");
         return;
       }
-      setStatus("connected");
+      updateStatus("connected");
       if (!resp.notes.length) {
         setLastSummary("已连接小红书创作者中心，暂未发现已发布笔记");
         return;
@@ -294,27 +385,27 @@ export function ReviewSyncBanner({
       setLastSummary(msg);
       if (added > 0 || !silent) notify(msg);
     } catch (e) {
-      if (!silent) notify(e instanceof Error ? e.message : "同步失败");
+      if (!silent) notify(formatSyncError(e, "同步失败"));
     } finally {
       if (!silent) setSyncing(false);
     }
-  }, [token, state.notes, state.records, state.activeProfileId, profile.contentTrack, dispatch, notify]);
+  }, [token, state.notes, state.records, state.activeProfileId, profile.contentTrack, dispatch, notify, updateStatus]);
 
   useEffect(() => {
     if (!token) {
-      setStatus("disconnected");
+      updateStatus("disconnected");
       return;
     }
     apiMyNotesStatus(token)
       .then((r) => {
         if (r.connected) {
-          setStatus("connected");
+          updateStatus("connected");
           performSync(true);
         } else {
-          setStatus("disconnected");
+          updateStatus("disconnected");
         }
       })
-      .catch(() => setStatus("disconnected"));
+      .catch(() => updateStatus("disconnected"));
     // 仅在 token 变更或挂载时检查一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);

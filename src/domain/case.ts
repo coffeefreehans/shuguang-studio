@@ -34,6 +34,49 @@ export interface CaseTemplate {
   sourceAuthor?: string;
   /** 来源文章互动量或热度 */
   sourceHeat?: number;
+  /** 来源热榜笔记 ID（用于跳回热榜定位） */
+  sourceNoteId?: string;
+  /** 来源热榜分类 ID */
+  sourceCategory?: string;
+}
+
+export type CaseSourceKind = "builtin" | "hot" | "custom";
+
+/** 判断案例来源分类：默认模板 / 热榜拆解 / 自定义 */
+export function getCaseCategory(c: CaseTemplate): CaseSourceKind {
+  if (c.builtin) return "builtin";
+  if (
+    Boolean(
+      c.sourceTitle ||
+        c.sourceUrl ||
+        c.sourceNoteId ||
+        c.id.startsWith("extracted-"),
+    )
+  ) {
+    return "hot";
+  }
+  return "custom";
+}
+
+/** 从文本中提取首个 http/https 链接 */
+export function extractUrlFromText(text: string): string | undefined {
+  const match = text.match(/https?:\/\/[^\s<>"'）】]+/i);
+  return match ? match[0] : undefined;
+}
+
+/** 从小红书链接中提取 24 位笔记 ID */
+export function extractNoteIdFromUrl(url: string): string | undefined {
+  const match = url.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i);
+  return match ? match[1] : undefined;
+}
+
+/** 获取案例可跳转的原文链接（优先 sourceUrl，其次用 sourceNoteId 兜底构造） */
+export function getCaseSourceUrl(c: CaseTemplate): string | undefined {
+  const raw = c.sourceUrl?.trim();
+  if (raw) return raw;
+  const noteId = c.sourceNoteId?.trim();
+  if (noteId) return `https://www.xiaohongshu.com/explore/${noteId}`;
+  return undefined;
 }
 
 export const BUILTIN_CASES: CaseTemplate[] = [
@@ -202,9 +245,23 @@ export function extractCaseLocal(params: {
   heatScore?: number;
   sourceUrl?: string;
   authorName?: string;
+  sourceNoteId?: string;
+  sourceCategory?: string;
 }): CaseTemplate {
-  const { title, body = "", categoryLabel = "小红书爆款", heatScore = 88, sourceUrl, authorName } = params;
+  const {
+    title,
+    body = "",
+    categoryLabel = "小红书爆款",
+    heatScore = 88,
+    sourceUrl,
+    authorName,
+    sourceNoteId,
+    sourceCategory,
+  } = params;
   const fullText = `${title} ${body}`;
+  const resolvedUrl = sourceUrl?.trim() || extractUrlFromText(fullText);
+  const resolvedNoteId =
+    sourceNoteId?.trim() || (resolvedUrl ? extractNoteIdFromUrl(resolvedUrl) : undefined);
   const isQuestion = fullText.includes("？") || fullText.includes("?") || fullText.includes("为什么") || fullText.includes("怎么");
   const isList = /\d+/.test(fullText) || fullText.includes("清单") || fullText.includes("盘点") || fullText.includes("合集");
   const isAvoid = fullText.includes("别") || fullText.includes("避坑") || fullText.includes("后悔") || fullText.includes("劝退");
@@ -283,8 +340,10 @@ export function extractCaseLocal(params: {
     heat: Math.min(100, Math.max(70, Math.round(heatScore > 1000 ? 90 + Math.log10(heatScore) : heatScore))),
     builtin: false,
     sourceTitle: title,
-    sourceUrl,
+    sourceUrl: resolvedUrl,
     sourceAuthor: authorName,
     sourceHeat: heatScore,
+    sourceNoteId: resolvedNoteId,
+    sourceCategory: sourceCategory?.trim() || undefined,
   };
 }

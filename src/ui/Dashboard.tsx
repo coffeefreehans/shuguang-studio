@@ -69,8 +69,8 @@ export function Dashboard({
     );
 
   const used = generateCount;
-  const quota = getQuota(plan, "content.generate");
-  const remaining = quotaRemaining(plan, "content.generate", used);
+  const quota = getQuota(plan, "content.generate", state.quotaOverride);
+  const remaining = quotaRemaining(plan, "content.generate", used, state.quotaOverride);
   const quotaPercent = Math.min(100, Math.round((used / Math.max(1, quota)) * 100));
 
   return (

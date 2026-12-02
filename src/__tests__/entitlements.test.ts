@@ -38,4 +38,11 @@ describe("entitlements", () => {
   it("free is limited to one account", () => {
     expect(getQuota("free", "account.count")).toBe(1);
   });
+
+  it("supports custom quota override for content.generate", () => {
+    expect(getQuota("pro", "content.generate", 100000)).toBe(100000);
+    expect(getQuota("pro", "content.generate", null)).toBe(1000);
+    expect(getQuota("pro", "account.count", 100000)).toBe(10);
+    expect(quotaRemaining("pro", "content.generate", 20, 100000)).toBe(99980);
+  });
 });

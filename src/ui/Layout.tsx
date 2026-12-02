@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowLeft,
   BarChart3,
   BookOpen,
   Check,
   ChevronDown,
   FileText,
+  Home,
   LayoutDashboard,
   Library,
   Lightbulb,
@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   Send,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -22,7 +23,6 @@ import {
   Zap,
 } from "lucide-react";
 import type { Plan } from "../domain/types";
-import { PLAN_LABELS } from "../domain/types";
 import { getQuota, quotaRemaining } from "../domain/entitlements";
 import { getActiveProfile, useStore } from "../store/store";
 import { BrandLogo } from "./BrandLogo";
@@ -52,14 +52,14 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "核心矩阵",
     items: [
-      { page: "dashboard", label: "概览首页", icon: LayoutDashboard },
+      { page: "dashboard", label: "首页", icon: LayoutDashboard },
       { page: "generate", label: "运营工坊", icon: Sparkles },
     ],
   },
   {
     label: "内容运营",
     items: [
-      { page: "library", label: "内容资产库", icon: Library },
+      { page: "library", label: "内容库", icon: Library },
       { page: "publish", label: "发布排期中心", icon: Send },
       {
         page: "review",
@@ -85,6 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "服务与安全",
     items: [
       { page: "wiki", label: "创作百科", icon: ShieldCheck, badge: "合规" },
+      { page: "safety", label: "限流与风控指南", icon: ShieldAlert },
     ],
   },
 ];
@@ -134,8 +135,8 @@ export function Layout({
   };
 
   const used = state.generateCount;
-  const quota = getQuota(plan, "content.generate");
-  const remaining = quotaRemaining(plan, "content.generate", used);
+  const quota = getQuota(plan, "content.generate", state.quotaOverride);
+  const remaining = quotaRemaining(plan, "content.generate", used, state.quotaOverride);
 
   return (
     <div className={`app ${isCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -150,7 +151,7 @@ export function Layout({
           {!isCollapsed && (
             <div>
               <div className="brand-name">薯光</div>
-              <div className="brand-sub">AI 运营控制台</div>
+              <div className="brand-sub">小红书运营控制台</div>
             </div>
           )}
         </div>
@@ -318,29 +319,7 @@ export function Layout({
 
       <div className="main">
         <header className="topbar">
-          <div className="topbar-left" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            {onReturnPortal && (
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={onReturnPortal}
-                title="返回官网首页"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "5px 14px",
-                  fontSize: 13,
-                  fontWeight: 500,
-                  borderRadius: 9999,
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  boxShadow: "var(--shadow-xs)",
-                }}
-              >
-                <ArrowLeft size={14} />
-                <span>官网首页</span>
-              </button>
-            )}
+          <div className="topbar-left">
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ color: "var(--text-3)", fontSize: 13 }}>运营工作台 /</span>
               <span className="topbar-title">{PAGE_TITLES[page]}</span>
@@ -360,11 +339,6 @@ export function Layout({
               </span>
             </button>
 
-            <div className="topbar-status-chip" title="AI 创作运营引擎在线">
-              <span className="badge-dot" style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
-              <span>AI 引擎在线</span>
-            </div>
-
             <button
               className="topbar-theme-btn"
               onClick={() => setShowThemeModal(true)}
@@ -380,7 +354,7 @@ export function Layout({
               onClick={() => onNavigate("settings")}
               role="button"
               tabIndex={0}
-              title="点击进入账号与算力设置"
+              title="点击进入账号与设置"
             >
               <span className="topbar-avatar" style={{ background: "#0b0f19" }}>
                 {profile?.accountName ? profile.accountName.slice(0, 1) : "创"}
@@ -389,13 +363,18 @@ export function Layout({
               <span className="topbar-track-tag">{profile?.contentTrack || "小红书"}</span>
               <Settings size={13} aria-hidden style={{ color: "var(--text-3)", marginLeft: 2, flexShrink: 0 }} />
             </div>
-            <button
-              className="topbar-plan-btn"
-              onClick={onUpgrade}
-              title="点击升级套餐"
-            >
-              <span className="badge badge-blue">{PLAN_LABELS[plan]}</span>
-            </button>
+
+            {onReturnPortal && (
+              <button
+                className="topbar-portal-btn"
+                onClick={onReturnPortal}
+                title="返回官网首页"
+                aria-label="返回官网首页"
+              >
+                <Home size={14} aria-hidden />
+                <span>返回官网</span>
+              </button>
+            )}
           </div>
         </header>
 

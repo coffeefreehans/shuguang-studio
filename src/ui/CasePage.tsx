@@ -6,17 +6,23 @@ import {
   Copy,
   ExternalLink,
   Flame,
+  Layers,
   Plus,
   Search,
   Sparkles,
   Trash2,
   TrendingUp,
+  UserPen,
   X,
 } from "lucide-react";
 import { useStore } from "../store/store";
 import { uid } from "../domain/generator";
 import {
   BUILTIN_CASES,
+  extractNoteIdFromUrl,
+  getCaseCategory,
+  getCaseSourceUrl,
+  type CaseSourceKind,
   type CaseTemplate,
 } from "../domain/case";
 import { GOALS, type ContentGoal } from "../domain/types";
@@ -27,6 +33,7 @@ interface CaseForm {
   name: string;
   description: string;
   exampleTitle: string;
+  sourceUrl: string;
   track: string;
   hook: string;
   outline: string;
@@ -39,6 +46,7 @@ const EMPTY_FORM: CaseForm = {
   name: "",
   description: "",
   exampleTitle: "",
+  sourceUrl: "",
   track: "",
   hook: "",
   outline: "",
@@ -51,17 +59,19 @@ export function CasePage({
   onNavigate,
   notify,
   onSelectCaseForGenerate,
+  onOpenHotPost,
 }: {
   onNavigate: (p: Page) => void;
   notify: (msg: string) => void;
   onSelectCaseForGenerate?: (caseId: string, topic?: string) => void;
+  onOpenHotPost?: (noteId: string, category?: string) => void;
 }) {
   const { state, dispatch } = useStore();
   const { cases, notes, records } = state;
 
   const [q, setQ] = useState("");
   const [goalFilter, setGoalFilter] = useState<"all" | ContentGoal>("all");
-  const [sourceFilter, setSourceFilter] = useState<"all" | "builtin" | "hot" | "custom">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | CaseSourceKind>("all");
   const [sortBy, setSortBy] = useState<"heat" | "used" | "interaction">("heat");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<{ case: CaseTemplate | null } | null>(null);
@@ -97,32 +107,52 @@ export function CasePage({
 
   // 动态计算案例综合热度权重：来源热度分 * 0.4 + 自身复盘表现加权 * 0.6
   const rankedCases = useMemo(() => {
-    return allCases.map((c) => {
-      const stat = caseStats.get(c.id);
-      let calculatedHeat = c.heat;
-      if (stat && stat.count > 0) {
-        const avgInteraction = stat.totalInteractions / stat.count;
-        const reviewBonus = Math.min(25, Math.round(avgInteraction / 20));
-        calculatedHeat = Math.min(100, Math.round(c.heat * 0.7 + (75 + reviewBonus) * 0.3));
-      }
-      return {
-        ...c,
-        dynamicHeat: calculatedHeat,
-        usedCount: stat?.count ?? 0,
-        avgInteraction: stat && stat.count > 0 ? Math.round(stat.totalInteractions / stat.count) : null,
-      };
-    }).sort((a, b) => b.dynamicHeat - a.dynamicHeat);
+    return allCases
+      .map((c) => {
+        const stat = caseStats.get(c.id);
+        let calculatedHeat = c.heat;
+        if (stat && stat.count > 0) {
+          const avgInteraction = stat.totalInteractions / stat.count;
+          const reviewBonus = Math.min(25, Math.round(avgInteraction / 20));
+          calculatedHeat = Math.min(
+            100,
+            Math.round(c.heat * 0.7 + (75 + reviewBonus) * 0.3),
+          );
+        }
+        return {
+          ...c,
+          sourceKind: getCaseCategory(c),
+          dynamicHeat: calculatedHeat,
+          usedCount: stat?.count ?? 0,
+          avgInteraction:
+            stat && stat.count > 0
+              ? Math.round(stat.totalInteractions / stat.count)
+              : null,
+        };
+      })
+      .sort((a, b) => b.dynamicHeat - a.dynamicHeat);
   }, [allCases, caseStats]);
 
-  const filteredCases = useMemo(() => {
+  // 统计各来源分类总数
+  const sourceCounts = useMemo(() => {
+    let builtin = 0;
+    let hot = 0;
+    let custom = 0;
+    for (const c of rankedCases) {
+      if (c.sourceKind === "builtin") builtin += 1;
+      else if (c.sourceKind === "hot") hot += 1;
+      else custom += 1;
+    }
+    return { all: rankedCases.length, builtin, hot, custom };
+  }, [rankedCases]);
+
+  // 先按关键词、目标和排序过滤（不含来源，便于分组展示）
+  const baseFilteredCases = useMemo(() => {
     const term = q.trim().toLowerCase();
     const list = rankedCases.filter((c) => {
-      if (sourceFilter === "builtin" && !c.builtin) return false;
-      if (sourceFilter === "hot" && (!c.sourceTitle || c.builtin)) return false;
-      if (sourceFilter === "custom" && (c.builtin || Boolean(c.sourceTitle))) return false;
       if (goalFilter !== "all" && !c.goals.includes(goalFilter)) return false;
       if (term) {
-        const hay = `${c.name} ${c.description} ${c.exampleTitle} ${c.track} ${c.hook}`.toLowerCase();
+        const hay = `${c.name} ${c.description} ${c.exampleTitle} ${c.track} ${c.hook} ${c.sourceTitle ?? ""}`.toLowerCase();
         if (!hay.includes(term)) return false;
       }
       return true;
@@ -134,13 +164,28 @@ export function CasePage({
       return list.sort((a, b) => (b.avgInteraction ?? -1) - (a.avgInteraction ?? -1));
     }
     return list;
-  }, [rankedCases, sourceFilter, goalFilter, q, sortBy]);
+  }, [rankedCases, goalFilter, q, sortBy]);
+
+  const filteredCases = useMemo(() => {
+    if (sourceFilter === "all") return baseFilteredCases;
+    return baseFilteredCases.filter((c) => c.sourceKind === sourceFilter);
+  }, [baseFilteredCases, sourceFilter]);
+
+  const groupedCases = useMemo(() => {
+    return {
+      hot: baseFilteredCases.filter((c) => c.sourceKind === "hot"),
+      builtin: baseFilteredCases.filter((c) => c.sourceKind === "builtin"),
+      custom: baseFilteredCases.filter((c) => c.sourceKind === "custom"),
+    };
+  }, [baseFilteredCases]);
 
   // 个人推荐：历史上套用最多且平均互动最好的结构
   const recommended = useMemo(() => {
     const used = rankedCases.filter((c) => c.usedCount > 0);
     if (used.length === 0) return null;
-    return used.sort((a, b) => (b.avgInteraction ?? 0) - (a.avgInteraction ?? 0) || b.usedCount - a.usedCount)[0];
+    return used.sort(
+      (a, b) => (b.avgInteraction ?? 0) - (a.avgInteraction ?? 0) || b.usedCount - a.usedCount,
+    )[0];
   }, [rankedCases]);
 
   function toggleExpanded(id: string) {
@@ -152,8 +197,6 @@ export function CasePage({
     });
   }
 
-
-
   function openNew() {
     setForm({ ...EMPTY_FORM });
     setModal({ case: null });
@@ -164,6 +207,7 @@ export function CasePage({
       name: c.name,
       description: c.description,
       exampleTitle: c.exampleTitle,
+      sourceUrl: getCaseSourceUrl(c) ?? "",
       track: c.track,
       hook: c.hook,
       outline: c.outline.join("\n"),
@@ -183,8 +227,16 @@ export function CasePage({
       .split("\n")
       .map((s) => s.trim())
       .filter(Boolean);
+    const existing = modal?.case;
+    const trimmedUrl = form.sourceUrl.trim();
+    const resolvedNoteId =
+      existing?.sourceNoteId || (trimmedUrl ? extractNoteIdFromUrl(trimmedUrl) : undefined);
+    const mergedGoals: ContentGoal[] = existing?.goals?.length
+      ? [form.goal, ...existing.goals.filter((g) => g !== form.goal)]
+      : [form.goal];
+
     const data: CaseTemplate = {
-      id: modal?.case?.id ?? uid(),
+      id: existing?.id ?? uid(),
       name: form.name.trim(),
       description: form.description.trim(),
       exampleTitle: form.exampleTitle.trim(),
@@ -193,13 +245,19 @@ export function CasePage({
       outline: outline.length ? outline : ["· 要点一", "· 要点二"],
       writingTips: form.writingTips.trim(),
       why: form.why.trim() || "（未填写）",
-      reusable: "（未填写）",
-      avoid: "（未填写）",
-      goals: [form.goal],
-      heat: modal?.case?.heat ?? 50,
+      reusable: existing?.reusable ?? "（未填写）",
+      avoid: existing?.avoid ?? "（未填写）",
+      goals: mergedGoals,
+      heat: existing?.heat ?? 50,
       builtin: false,
+      sourceTitle: existing?.sourceTitle ?? (trimmedUrl ? form.exampleTitle.trim() || form.name.trim() : undefined),
+      sourceUrl: trimmedUrl || undefined,
+      sourceAuthor: existing?.sourceAuthor,
+      sourceHeat: existing?.sourceHeat,
+      sourceNoteId: resolvedNoteId,
+      sourceCategory: existing?.sourceCategory,
     };
-    if (modal?.case) {
+    if (existing) {
       dispatch({ type: "updateCase", case: data });
     } else {
       dispatch({ type: "addCase", case: data });
@@ -223,6 +281,256 @@ export function CasePage({
     onNavigate("generate");
   }
 
+  function renderCaseCard(c: (typeof rankedCases)[number]) {
+    const isExpanded = expandedIds.has(c.id);
+    const sourceUrl = getCaseSourceUrl(c);
+    const exampleText = c.exampleTitle || c.sourceTitle || "（未填写示例标题）";
+
+    // 提取骨架推进微步骤
+    const stepPills = c.outline.map((step) => {
+      const clean = step.replace(/^[·•\-]\s*/, "");
+      const colonIdx = clean.search(/[:：]/);
+      if (colonIdx > 0 && colonIdx <= 6) {
+        return clean.slice(0, colonIdx);
+      }
+      return clean.slice(0, 5);
+    });
+
+    return (
+      <div className="case-card-v2" key={c.id}>
+        {/* 卡片头部 */}
+        <div className="case-card-top">
+          <div className="case-card-title-group">
+            <div className="case-card-title-row">
+              <h3 className="case-card-name">{c.name}</h3>
+              {c.sourceKind === "builtin" ? (
+                <span className="case-badge case-badge-builtin">默认模板</span>
+              ) : c.sourceKind === "hot" ? (
+                <span className="case-badge case-badge-hot">热榜拆解</span>
+              ) : (
+                <span className="case-badge case-badge-custom">自定义</span>
+              )}
+            </div>
+            <div className="case-card-desc">{c.description}</div>
+          </div>
+
+          <div
+            className="case-card-heat-pill"
+            title="综合热榜来源与你的复盘表现计算"
+          >
+            <Flame size={13} className="case-heat-icon" aria-hidden />
+            <span className="case-heat-val">{c.dynamicHeat}</span>
+            <span className="case-heat-label">热度</span>
+          </div>
+        </div>
+
+        {/* 示例标题（热榜拆解带跳转链接） */}
+        <div className="case-card-example">
+          <span className="case-example-tag">示例</span>
+          {sourceUrl ? (
+            <a
+              href={sourceUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="case-example-link"
+              title={`点击跳转原笔记：${exampleText}`}
+            >
+              <span className="case-example-title">{exampleText}</span>
+              <span className="case-example-jump-badge">
+                原帖 <ExternalLink size={11} aria-hidden />
+              </span>
+            </a>
+          ) : (
+            <span className="case-example-title" title={exampleText}>
+              {exampleText}
+            </span>
+          )}
+          {c.sourceNoteId && onOpenHotPost && (
+            <button
+              type="button"
+              className="case-example-hot-btn"
+              onClick={() => onOpenHotPost(c.sourceNoteId!, c.sourceCategory)}
+              title="跳回全网热榜查看该笔记"
+            >
+              热榜定位
+            </button>
+          )}
+          {c.track && <span className="case-example-track">{c.track}</span>}
+        </div>
+
+        {/* 黄金 3 秒钩子 */}
+        <div className="case-hook-card">
+          <div className="case-hook-header">
+            <span className="case-hook-badge">⚡ 黄金 3 秒开头钩子</span>
+          </div>
+          <div className="case-hook-text">“ {c.hook} ”</div>
+        </div>
+
+        {/* 骨架推进微流程 */}
+        <div className="case-steps-flow">
+          <span className="case-steps-label">推进骨架:</span>
+          <div className="case-steps-track">
+            {stepPills.map((step, idx) => (
+              <span key={idx} className="case-step-chip">
+                <span className="case-step-num">{idx + 1}</span>
+                <span className="case-step-name">{step}</span>
+                {idx < stepPills.length - 1 && (
+                  <span className="case-step-arrow">→</span>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* 展开的深度拆解抽屉 */}
+        {isExpanded && (
+          <div className="case-detail-drawer">
+            {/* 正文段落骨架 */}
+            <div className="case-drawer-section">
+              <div className="case-drawer-title">正文段落推进骨架</div>
+              <div className="case-outline-list">
+                {c.outline.map((o, idx) => (
+                  <div key={idx} className="case-outline-item">
+                    <span className="case-outline-idx">{idx + 1}</span>
+                    <span className="case-outline-content">
+                      {o.replace(/^[·•\-]\s*/, "")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 写法技巧要点 */}
+            {c.writingTips && (
+              <div className="case-drawer-section">
+                <div className="case-drawer-title">写法要点与技巧</div>
+                <div className="case-drawer-body">{c.writingTips}</div>
+              </div>
+            )}
+
+            {/* 为什么能爆 */}
+            {c.why && (
+              <div className="case-drawer-section">
+                <div className="case-drawer-title case-drawer-why">
+                  为什么能爆（底层逻辑）
+                </div>
+                <div className="case-drawer-body">{c.why}</div>
+              </div>
+            )}
+
+            {/* 避坑提醒 */}
+            {c.avoid && c.avoid !== "（未填写）" && (
+              <div className="case-drawer-section">
+                <div className="case-drawer-title case-drawer-avoid">避坑提醒</div>
+                <div className="case-drawer-body">{c.avoid}</div>
+              </div>
+            )}
+
+            {/* 来源热榜文章参考 */}
+            {(c.sourceTitle || sourceUrl || c.sourceNoteId) && (
+              <div className="case-source-bar">
+                <span className="case-source-txt">
+                  参考来源：<strong>{c.sourceTitle || c.exampleTitle}</strong>
+                  {c.sourceAuthor ? ` (@${c.sourceAuthor})` : ""}
+                </span>
+                <div className="row" style={{ gap: 10, flexShrink: 0 }}>
+                  {c.sourceNoteId && onOpenHotPost && (
+                    <button
+                      type="button"
+                      className="case-source-link case-source-link-btn"
+                      onClick={() => onOpenHotPost(c.sourceNoteId!, c.sourceCategory)}
+                    >
+                      跳回热榜
+                    </button>
+                  )}
+                  {sourceUrl && (
+                    <a
+                      href={sourceUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="case-source-link"
+                    >
+                      原文链接 <ExternalLink size={12} aria-hidden />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 卡片底栏操作 */}
+        <div className="case-card-footer">
+          <div className="case-card-tags">
+            {c.goals.map((g) => (
+              <span key={g} className="badge">
+                {g}
+              </span>
+            ))}
+            {c.usedCount > 0 && (
+              <span className="case-used-hint" title="你在历史复盘中已套用该案例">
+                已用 {c.usedCount} 篇
+              </span>
+            )}
+          </div>
+
+          <div className="case-card-actions">
+            <button
+              className="case-toggle-btn"
+              onClick={() => toggleExpanded(c.id)}
+              aria-expanded={isExpanded}
+            >
+              {isExpanded ? (
+                <>
+                  收起骨架 <ChevronUp size={13} aria-hidden />
+                </>
+              ) : (
+                <>
+                  查看完整骨架 <ChevronDown size={13} aria-hidden />
+                </>
+              )}
+            </button>
+
+            <button
+              className="btn btn-sm"
+              onClick={() => duplicate(c)}
+              title="复制为自定义案例"
+            >
+              <Copy size={13} aria-hidden />
+              复制
+            </button>
+
+            {!c.builtin && (
+              <>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => openEdit(c)}
+                >
+                  编辑
+                </button>
+                <button
+                  className="btn btn-sm btn-ghost btn-danger"
+                  onClick={() => setConfirmDelete(c.id)}
+                  title="删除案例"
+                >
+                  <Trash2 size={13} aria-hidden />
+                </button>
+              </>
+            )}
+
+            <button
+              className="btn btn-sm btn-primary case-cta-btn"
+              onClick={() => useForGenerate(c)}
+            >
+              <Sparkles size={14} aria-hidden />
+              以此套用生成
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       {/* 顶部标题与主要操作 */}
@@ -230,7 +538,7 @@ export function CasePage({
         <div>
           <h1 className="page-title">对标案例库</h1>
           <p className="page-desc">
-            拆解开头钩子与正文骨架，生成时可直接套用。
+            区分「默认模板」与「热榜拆解」，拆解示例可直达原帖对比，生成时直接套用骨架。
           </p>
         </div>
         <div className="row wrap" style={{ gap: 10, flexShrink: 0 }}>
@@ -282,7 +590,50 @@ export function CasePage({
 
       {/* 筛选与搜索工具卡片 */}
       <div className="card case-filter-bar">
-        <div className="row-between wrap" style={{ gap: 12 }}>
+        {/* 分类 Tabs：默认模板 vs 热榜拆解 */}
+        <div className="case-source-tabs" role="tablist" aria-label="案例来源分类">
+          <button
+            role="tab"
+            aria-selected={sourceFilter === "all"}
+            className={`case-source-tab ${sourceFilter === "all" ? "active" : ""}`}
+            onClick={() => setSourceFilter("all")}
+          >
+            <span>全部分类</span>
+            <span className="case-tab-count">{sourceCounts.all}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected={sourceFilter === "hot"}
+            className={`case-source-tab ${sourceFilter === "hot" ? "active" : ""}`}
+            onClick={() => setSourceFilter("hot")}
+          >
+            <TrendingUp size={14} aria-hidden />
+            <span>热榜拆解</span>
+            <span className="case-tab-count">{sourceCounts.hot}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected={sourceFilter === "builtin"}
+            className={`case-source-tab ${sourceFilter === "builtin" ? "active" : ""}`}
+            onClick={() => setSourceFilter("builtin")}
+          >
+            <Layers size={14} aria-hidden />
+            <span>默认模板</span>
+            <span className="case-tab-count">{sourceCounts.builtin}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected={sourceFilter === "custom"}
+            className={`case-source-tab ${sourceFilter === "custom" ? "active" : ""}`}
+            onClick={() => setSourceFilter("custom")}
+          >
+            <UserPen size={14} aria-hidden />
+            <span>我的自定义</span>
+            <span className="case-tab-count">{sourceCounts.custom}</span>
+          </button>
+        </div>
+
+        <div className="row-between wrap mt12" style={{ gap: 12 }}>
           <div className="case-search-box">
             <Search size={16} className="case-search-icon" aria-hidden />
             <input
@@ -305,21 +656,6 @@ export function CasePage({
           </div>
 
           <div className="row wrap" style={{ gap: 10 }}>
-            <div className="case-filter-select-wrap">
-              <span className="case-filter-label">来源:</span>
-              <select
-                className="select case-select"
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
-                aria-label="案例来源"
-              >
-                <option value="all">全部来源</option>
-                <option value="builtin">经典骨架</option>
-                <option value="hot">热榜拆解</option>
-                <option value="custom">我的自定义</option>
-              </select>
-            </div>
-
             <div className="case-filter-select-wrap">
               <span className="case-filter-label">排序:</span>
               <select
@@ -356,233 +692,157 @@ export function CasePage({
           </div>
 
           <div className="case-counter muted">
-            已筛选 <span className="strong" style={{ color: "var(--accent)" }}>{filteredCases.length}</span> 个案例骨架
+            当前共{" "}
+            <span className="strong" style={{ color: "var(--accent)" }}>
+              {filteredCases.length}
+            </span>{" "}
+            个案例骨架
           </div>
         </div>
       </div>
 
-      {/* 案例网格容器 */}
-      <div className="case-grid mt16">
-        {filteredCases.length === 0 && (
-          <div className="empty" style={{ gridColumn: "1 / -1" }}>
-            <BookOpen size={32} className="empty-icon" aria-hidden />
-            <div className="strong" style={{ fontSize: 16 }}>没有匹配的案例骨架</div>
-            <div className="mt8 muted">换个关键词或清除目标分类筛选试试</div>
-          </div>
-        )}
-
-        {filteredCases.map((c) => {
-          const isExpanded = expandedIds.has(c.id);
-
-          // 提取骨架推进微步骤
-          const stepPills = c.outline.map((step) => {
-            const clean = step.replace(/^[·•\-]\s*/, "");
-            const colonIdx = clean.search(/[:：]/);
-            if (colonIdx > 0 && colonIdx <= 6) {
-              return clean.slice(0, colonIdx);
-            }
-            return clean.slice(0, 5);
-          });
-
-          return (
-            <div className="case-card-v2" key={c.id}>
-              {/* 卡片头部 */}
-              <div className="case-card-top">
-                <div className="case-card-title-group">
-                  <div className="case-card-title-row">
-                    <h2 className="case-card-name">{c.name}</h2>
-                    {c.builtin ? (
-                      <span className="case-badge case-badge-builtin">经典骨架</span>
-                    ) : c.sourceTitle ? (
-                      <span className="case-badge case-badge-hot">热榜拆解</span>
-                    ) : (
-                      <span className="case-badge case-badge-custom">自定义</span>
-                    )}
-                  </div>
-                  <div className="case-card-desc">{c.description}</div>
-                </div>
-
-                <div
-                  className="case-card-heat-pill"
-                  title="综合热榜来源与你的复盘表现计算"
-                >
-                  <Flame size={13} className="case-heat-icon" aria-hidden />
-                  <span className="case-heat-val">{c.dynamicHeat}</span>
-                  <span className="case-heat-label">热度</span>
-                </div>
-              </div>
-
-              {/* 示例标题 */}
-              <div className="case-card-example">
-                <span className="case-example-tag">示例</span>
-                <span className="case-example-title" title={c.exampleTitle}>
-                  {c.exampleTitle}
+      {/* 分类展示区 */}
+      {sourceFilter === "all" ? (
+        <div className="case-sections">
+          {/* 1. 热榜拆解案例 */}
+          <section className="case-section" aria-labelledby="case-sec-hot">
+            <div className="case-section-head">
+              <div className="case-section-title-wrap">
+                <span className="case-section-icon case-section-icon-hot">
+                  <TrendingUp size={15} aria-hidden />
                 </span>
-                {c.track && <span className="case-example-track">{c.track}</span>}
+                <h2 id="case-sec-hot" className="case-section-title">
+                  热榜拆解案例
+                </h2>
+                <span className="case-section-count">{groupedCases.hot.length}</span>
+                <span className="case-section-desc">
+                  从全网热榜或笔记链接 AI 拆解而来，示例标题可直接跳转原笔记
+                </span>
               </div>
-
-              {/* 黄金 3 秒钩子 */}
-              <div className="case-hook-card">
-                <div className="case-hook-header">
-                  <span className="case-hook-badge">⚡ 黄金 3 秒开头钩子</span>
-                </div>
-                <div className="case-hook-text">“ {c.hook} ”</div>
-              </div>
-
-              {/* 骨架推进微流程 */}
-              <div className="case-steps-flow">
-                <span className="case-steps-label">推进骨架:</span>
-                <div className="case-steps-track">
-                  {stepPills.map((step, idx) => (
-                    <span key={idx} className="case-step-chip">
-                      <span className="case-step-num">{idx + 1}</span>
-                      <span className="case-step-name">{step}</span>
-                      {idx < stepPills.length - 1 && (
-                        <span className="case-step-arrow">→</span>
-                      )}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* 展开的深度拆解抽屉 */}
-              {isExpanded && (
-                <div className="case-detail-drawer">
-                  {/* 正文段落骨架 */}
-                  <div className="case-drawer-section">
-                    <div className="case-drawer-title">正文段落推进骨架</div>
-                    <div className="case-outline-list">
-                      {c.outline.map((o, idx) => (
-                        <div key={idx} className="case-outline-item">
-                          <span className="case-outline-idx">{idx + 1}</span>
-                          <span className="case-outline-content">
-                            {o.replace(/^[·•\-]\s*/, "")}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 写法技巧要点 */}
-                  {c.writingTips && (
-                    <div className="case-drawer-section">
-                      <div className="case-drawer-title">写法要点与技巧</div>
-                      <div className="case-drawer-body">{c.writingTips}</div>
-                    </div>
-                  )}
-
-                  {/* 为什么能爆 */}
-                  {c.why && (
-                    <div className="case-drawer-section">
-                      <div className="case-drawer-title case-drawer-why">
-                        为什么能爆（底层逻辑）
-                      </div>
-                      <div className="case-drawer-body">{c.why}</div>
-                    </div>
-                  )}
-
-                  {/* 避坑提醒 */}
-                  {c.avoid && c.avoid !== "（未填写）" && (
-                    <div className="case-drawer-section">
-                      <div className="case-drawer-title case-drawer-avoid">避坑提醒</div>
-                      <div className="case-drawer-body">{c.avoid}</div>
-                    </div>
-                  )}
-
-                  {/* 来源热榜文章参考 */}
-                  {c.sourceTitle && (
-                    <div className="case-source-bar">
-                      <span className="case-source-txt">
-                        参考来源：<strong>{c.sourceTitle}</strong>
-                        {c.sourceAuthor ? ` (@${c.sourceAuthor})` : ""}
-                      </span>
-                      {c.sourceUrl && (
-                        <a
-                          href={c.sourceUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="case-source-link"
-                        >
-                          原文链接 <ExternalLink size={12} aria-hidden />
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 卡片底栏操作 */}
-              <div className="case-card-footer">
-                <div className="case-card-tags">
-                  {c.goals.map((g) => (
-                    <span key={g} className="badge">
-                      {g}
-                    </span>
-                  ))}
-                  {c.usedCount > 0 && (
-                    <span className="case-used-hint" title="你在历史复盘中已套用该案例">
-                      已用 {c.usedCount} 篇
-                    </span>
-                  )}
-                </div>
-
-                <div className="case-card-actions">
-                  <button
-                    className="case-toggle-btn"
-                    onClick={() => toggleExpanded(c.id)}
-                    aria-expanded={isExpanded}
-                  >
-                    {isExpanded ? (
-                      <>
-                        收起骨架 <ChevronUp size={13} aria-hidden />
-                      </>
-                    ) : (
-                      <>
-                        查看完整骨架 <ChevronDown size={13} aria-hidden />
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => duplicate(c)}
-                    title="复制为自定义案例"
-                  >
-                    <Copy size={13} aria-hidden />
-                    复制
-                  </button>
-
-                  {!c.builtin && (
-                    <>
-                      <button
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => openEdit(c)}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        className="btn btn-sm btn-ghost btn-danger"
-                        onClick={() => setConfirmDelete(c.id)}
-                        title="删除自定义案例"
-                      >
-                        <Trash2 size={13} aria-hidden />
-                      </button>
-                    </>
-                  )}
-
-                  <button
-                    className="btn btn-sm btn-primary case-cta-btn"
-                    onClick={() => useForGenerate(c)}
-                  >
-                    <Sparkles size={14} aria-hidden />
-                    以此套用生成
-                  </button>
-                </div>
-              </div>
+              <button
+                className="btn btn-sm"
+                onClick={() => onNavigate("ranking")}
+              >
+                <TrendingUp size={13} aria-hidden />
+                去热榜拆解
+              </button>
             </div>
-          );
-        })}
-      </div>
+
+            {groupedCases.hot.length > 0 ? (
+              <div className="case-grid">
+                {groupedCases.hot.map((c) => renderCaseCard(c))}
+              </div>
+            ) : (
+              <div className="case-section-empty">
+                <div className="strong">
+                  {countsHint(sourceCounts.hot, q, goalFilter)}
+                </div>
+                <p className="muted mt4" style={{ marginBottom: 10, fontSize: 13 }}>
+                  在「全网热榜监控」挑一篇高赞笔记点击「AI 拆解为案例」，保存后会归类到这里并保留原帖跳转链接。
+                </p>
+                <button
+                  className="btn btn-sm btn-primary"
+                  onClick={() => onNavigate("ranking")}
+                >
+                  <TrendingUp size={14} aria-hidden />
+                  前往全网热榜挑一篇拆解
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* 2. 默认结构模板 */}
+          {groupedCases.builtin.length > 0 && (
+            <section className="case-section" aria-labelledby="case-sec-builtin">
+              <div className="case-section-head">
+                <div className="case-section-title-wrap">
+                  <span className="case-section-icon case-section-icon-builtin">
+                    <Layers size={15} aria-hidden />
+                  </span>
+                  <h2 id="case-sec-builtin" className="case-section-title">
+                    默认模板（经典骨架）
+                  </h2>
+                  <span className="case-section-count">
+                    {groupedCases.builtin.length}
+                  </span>
+                  <span className="case-section-desc">
+                    系统预置的高频爆款写作骨架，开箱即用
+                  </span>
+                </div>
+              </div>
+              <div className="case-grid">
+                {groupedCases.builtin.map((c) => renderCaseCard(c))}
+              </div>
+            </section>
+          )}
+
+          {/* 3. 我的自定义案例 */}
+          {groupedCases.custom.length > 0 && (
+            <section className="case-section" aria-labelledby="case-sec-custom">
+              <div className="case-section-head">
+                <div className="case-section-title-wrap">
+                  <span className="case-section-icon case-section-icon-custom">
+                    <UserPen size={15} aria-hidden />
+                  </span>
+                  <h2 id="case-sec-custom" className="case-section-title">
+                    我的自定义案例
+                  </h2>
+                  <span className="case-section-count">
+                    {groupedCases.custom.length}
+                  </span>
+                  <span className="case-section-desc">
+                    手动新建或基于模板复制修改的专属结构
+                  </span>
+                </div>
+              </div>
+              <div className="case-grid">
+                {groupedCases.custom.map((c) => renderCaseCard(c))}
+              </div>
+            </section>
+          )}
+
+          {filteredCases.length === 0 && sourceCounts.hot > 0 && (
+            <div className="empty">
+              <BookOpen size={32} className="empty-icon" aria-hidden />
+              <div className="strong" style={{ fontSize: 16 }}>
+                没有匹配的案例骨架
+              </div>
+              <div className="mt8 muted">换个关键词或清除目标分类筛选试试</div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="case-grid mt16">
+          {filteredCases.length === 0 && (
+            <div className="empty" style={{ gridColumn: "1 / -1" }}>
+              <BookOpen size={32} className="empty-icon" aria-hidden />
+              <div className="strong" style={{ fontSize: 16 }}>
+                {sourceFilter === "hot" && sourceCounts.hot === 0
+                  ? "还没有从热榜拆解过来的案例"
+                  : sourceFilter === "custom" && sourceCounts.custom === 0
+                    ? "还没有自定义案例"
+                    : "没有匹配的案例骨架"}
+              </div>
+              <div className="mt8 muted">
+                {sourceFilter === "hot" && sourceCounts.hot === 0
+                  ? "去「全网热榜监控」选择任意热门笔记点击 AI 拆解，即可保存到这里并附带原帖链接"
+                  : "换个关键词或清除目标分类筛选试试"}
+              </div>
+              {sourceFilter === "hot" && (
+                <button
+                  className="btn btn-sm btn-primary mt12"
+                  onClick={() => onNavigate("ranking")}
+                >
+                  <TrendingUp size={14} aria-hidden />
+                  去热榜 AI 拆解
+                </button>
+              )}
+            </div>
+          )}
+
+          {filteredCases.map((c) => renderCaseCard(c))}
+        </div>
+      )}
 
       {modal && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="编辑案例">
@@ -606,6 +866,10 @@ export function CasePage({
             <div className="field">
               <label htmlFor="case-example">示例标题</label>
               <input id="case-example" className="input" value={form.exampleTitle} onChange={(e) => setForm({ ...form, exampleTitle: e.target.value })} placeholder="例如：平价护肤闭眼入清单" />
+            </div>
+            <div className="field">
+              <label htmlFor="case-source-url">原帖链接（可选，填写后示例可直接跳转）</label>
+              <input id="case-source-url" className="input" value={form.sourceUrl} onChange={(e) => setForm({ ...form, sourceUrl: e.target.value })} placeholder="https://www.xiaohongshu.com/explore/..." />
             </div>
             <div className="field">
               <label htmlFor="case-desc">说明</label>
@@ -659,4 +923,10 @@ export function CasePage({
       )}
     </div>
   );
+}
+
+function countsHint(totalHot: number, q: string, goalFilter: "all" | ContentGoal): string {
+  if (totalHot === 0) return "还没有从热榜拆解过来的案例";
+  if (q.trim() || goalFilter !== "all") return "当前筛选条件下暂无匹配的热榜拆解案例";
+  return "暂无热榜拆解案例";
 }

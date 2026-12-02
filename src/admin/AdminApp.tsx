@@ -506,7 +506,7 @@ export function AdminApp() {
                     <tr>
                       <th>邮箱</th>
                       <th>套餐</th>
-                      <th>已用 / 调整额度</th>
+                      <th>已用 / 总额度</th>
                       <th>订阅到期</th>
                       <th>注册时间</th>
                       <th>操作</th>
@@ -521,9 +521,14 @@ export function AdminApp() {
                             className="select admin-inline-select"
                             value={u.plan}
                             onChange={async (e) => {
-                              await apiAdminSetPlan(token, u.id, e.target.value as Plan);
-                              notify(`已将 ${u.email} 套餐改为 ${PLAN_LABELS[e.target.value as Plan]}`);
-                              load(token);
+                              const nextPlan = e.target.value as Plan;
+                              try {
+                                await apiAdminSetPlan(token, u.id, nextPlan);
+                                notify(`已将 ${u.email} 套餐改为 ${PLAN_LABELS[nextPlan]}`);
+                                load(token);
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : "修改套餐失败");
+                              }
                             }}
                           >
                             {(Object.keys(PLAN_LABELS) as Plan[]).map((p) => (
@@ -534,13 +539,20 @@ export function AdminApp() {
                           </select>
                         </td>
                         <td>
-                          <div className="row" style={{ gap: 6 }}>
-                            <span className="admin-quota-used">{u.generateCount}</span>
+                          <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <span className="admin-quota-used" title={`剩余 ${u.remaining} 积分`}>
+                              {u.generateCount} / {u.quota}
+                            </span>
+                            {u.quotaOverride !== null && (
+                              <span className="badge badge-blue" style={{ fontSize: 11 }}>
+                                自定义
+                              </span>
+                            )}
                             <input
                               className="input admin-inline-select"
-                              style={{ width: 76 }}
+                              style={{ width: 88 }}
                               inputMode="numeric"
-                              placeholder="额度"
+                              placeholder="总额度"
                               value={quotaDraft[u.id] ?? ""}
                               onChange={(e) =>
                                 setQuotaDraft((d) => ({ ...d, [u.id]: e.target.value.replace(/\D/g, "") }))
@@ -550,14 +562,36 @@ export function AdminApp() {
                               className="btn btn-sm"
                               disabled={quotaDraft[u.id] === undefined || quotaDraft[u.id] === ""}
                               onClick={async () => {
-                                await apiAdminSetQuota(token, u.id, Number(quotaDraft[u.id]));
-                                setQuotaDraft((d) => ({ ...d, [u.id]: "" }));
-                                notify(`已更新 ${u.email} 额度`);
-                                load(token);
+                                const nextQuota = Number(quotaDraft[u.id]);
+                                try {
+                                  await apiAdminSetQuota(token, u.id, { quota: nextQuota });
+                                  setQuotaDraft((d) => ({ ...d, [u.id]: "" }));
+                                  notify(`已将 ${u.email} 总额度设为 ${nextQuota}`);
+                                  load(token);
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : "设置额度失败");
+                                }
                               }}
                             >
                               设置
                             </button>
+                            {u.quotaOverride !== null && (
+                              <button
+                                className="btn btn-sm"
+                                title="恢复套餐默认额度"
+                                onClick={async () => {
+                                  try {
+                                    await apiAdminSetQuota(token, u.id, { quota: null });
+                                    notify(`已恢复 ${u.email} 套餐默认额度`);
+                                    load(token);
+                                  } catch (err) {
+                                    setError(err instanceof Error ? err.message : "恢复默认额度失败");
+                                  }
+                                }}
+                              >
+                                恢复默认
+                              </button>
+                            )}
                           </div>
                         </td>
                         <td>{fmtDate(u.subscriptionExpiresAt)}</td>
@@ -566,9 +600,13 @@ export function AdminApp() {
                           <button
                             className="btn btn-sm"
                             onClick={async () => {
-                              await apiAdminSetQuota(token, u.id, 0);
-                              notify(`已重置 ${u.email} 的已用额度`);
-                              load(token);
+                              try {
+                                await apiAdminSetQuota(token, u.id, { used: 0 });
+                                notify(`已重置 ${u.email} 的已用额度`);
+                                load(token);
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : "重置用量失败");
+                              }
                             }}
                           >
                             重置用量
