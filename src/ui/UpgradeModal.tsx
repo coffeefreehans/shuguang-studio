@@ -6,6 +6,7 @@ import {
   PRO_PERIODS,
   getPeriod,
   monthlyEquivalentCents,
+  stripePriceCents,
   type BillingPeriod,
   type PeriodMeta,
 } from "../domain/billing";
@@ -228,6 +229,9 @@ export function UpgradeModal({
                   </>
                 )}
               </button>
+              <p className="muted" style={{ fontSize: 12, textAlign: "center", margin: "8px 0 0" }}>
+                将跳转 Stripe 托管收银台，按美元实时汇率结算（实付 ${(stripePriceCents(period.id) / 100).toFixed(2)} USD）
+              </p>
             </>
           ) : onRequestLogin ? (
             <button

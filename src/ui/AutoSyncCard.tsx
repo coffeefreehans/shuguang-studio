@@ -12,6 +12,7 @@ import {
   hasTodayStatsIncreased,
   isAutoSyncedToday,
   matchCreatorNotes,
+  mergeSyncedNoteContent,
   toImportedNote,
   toPerformanceRecord,
 } from "../domain/xhs/autoSync";
@@ -23,7 +24,7 @@ type SyncState =
   | { phase: "loadingQr" }
   | { phase: "syncing" }
   | { phase: "qr"; qrCode: string }
-  | { phase: "done"; matched: number; added: number; unmatched: CreatorNoteStats[] }
+  | { phase: "done"; matched: number; added: number; backfilled?: number; unmatched: CreatorNoteStats[] }
   | { phase: "error"; message: string };
 
 function formatSyncError(err: unknown, fallback: string): string {
@@ -35,6 +36,65 @@ function formatSyncError(err: unknown, fallback: string): string {
     return "连接小红书创作者中心超时，请稍后重试";
   }
   return msg || fallback;
+}
+
+function applyMatchedSync(
+  matched: ReturnType<typeof matchCreatorNotes>["matched"],
+  records: Parameters<typeof isAutoSyncedToday>[1] & Parameters<typeof hasTodayStatsIncreased>[2],
+  silent: boolean,
+  dispatch: ReturnType<typeof useStore>["dispatch"],
+): { added: number; backfilled: number } {
+  let added = 0;
+  let backfilled = 0;
+  for (const m of matched) {
+    const updatedNote = mergeSyncedNoteContent(m.note, m.stats);
+    if (updatedNote) {
+      dispatch({ type: "updateNote", note: updatedNote });
+      backfilled += 1;
+    }
+    const shouldAdd = silent
+      ? !isAutoSyncedToday(m.note.id, records)
+      : hasTodayStatsIncreased(m.note.id, m.stats, records);
+    if (!shouldAdd) continue;
+    dispatch({ type: "addRecord", record: toPerformanceRecord(m.stats, m.note.id) as never });
+    added += 1;
+  }
+  return { added, backfilled };
+}
+
+function importCreatorNotes(
+  list: CreatorNoteStats[],
+  notes: ReturnType<typeof useStore>["state"]["notes"],
+  records: Parameters<typeof hasTodayStatsIncreased>[2],
+  track: string,
+  profileId: string,
+  dispatch: ReturnType<typeof useStore>["dispatch"],
+): { imported: number; added: number; backfilled: number } {
+  let imported = 0;
+  let added = 0;
+  let backfilled = 0;
+  for (const stats of list) {
+    const targetId = `xhs-${stats.noteId}`;
+    const existing = notes.find((n) => n.id === targetId);
+    if (!existing) {
+      dispatch({
+        type: "addNote",
+        note: toImportedNote(stats, track, profileId),
+      });
+    } else {
+      const updatedNote = mergeSyncedNoteContent(existing, stats);
+      if (updatedNote) {
+        dispatch({ type: "updateNote", note: updatedNote });
+        backfilled += 1;
+      }
+    }
+    if (hasTodayStatsIncreased(targetId, stats, records)) {
+      dispatch({ type: "addRecord", record: toPerformanceRecord(stats, targetId) as never });
+      added += 1;
+    }
+    imported += 1;
+  }
+  return { imported, added, backfilled };
 }
 
 export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
@@ -60,19 +120,11 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
       }
       setConnStatus("connected");
       if (resp.notes.length === 0) {
-        return { phase: "done", matched: 0, added: 0, unmatched: [] };
+        return { phase: "done", matched: 0, added: 0, backfilled: 0, unmatched: [] };
       }
       const { matched, unmatched } = matchCreatorNotes(state.notes, resp.notes);
-      let added = 0;
-      for (const m of matched) {
-        const shouldAdd = silent
-          ? !isAutoSyncedToday(m.note.id, state.records)
-          : hasTodayStatsIncreased(m.note.id, m.stats, state.records);
-        if (!shouldAdd) continue;
-        dispatch({ type: "addRecord", record: toPerformanceRecord(m.stats, m.note.id) as never });
-        added += 1;
-      }
-      return { phase: "done", matched: matched.length, added, unmatched };
+      const { added, backfilled } = applyMatchedSync(matched, state.records, silent, dispatch);
+      return { phase: "done", matched: matched.length, added, backfilled, unmatched };
     } catch (e) {
       return { phase: "error", message: formatSyncError(e, "同步失败") };
     }
@@ -86,10 +138,15 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
     setSyncState({ phase: "loadingQr" });
     try {
       const qr = await apiMyNotesQr(token);
-      if (!qr.qrCode) {
-        // 说明服务端实际上已连接成功，直接进入首次同步
+      if (qr.connected) {
+        // 服务端已确认处于创作者中心登录态，直接进入首次同步
         setConnStatus("connected");
         setSyncState(await runSync(false));
+        return;
+      }
+      if (!qr.qrCode) {
+        setConnStatus("disconnected");
+        setSyncState({ phase: "error", message: "获取登录二维码失败，请稍后重试" });
         return;
       }
       setConnStatus("disconnected");
@@ -152,30 +209,23 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
 
   function importUnmatched(list: CreatorNoteStats[]) {
     if (list.length === 0) return;
-    let importedCount = 0;
-    for (const stats of list) {
-      const targetId = `xhs-${stats.noteId}`;
-      const exists = state.notes.some((n) => n.id === targetId);
-      if (!exists) {
-        dispatch({
-          type: "addNote",
-          note: toImportedNote(stats, profile.contentTrack, state.activeProfileId),
-        });
-      }
-      if (hasTodayStatsIncreased(targetId, stats, state.records)) {
-        dispatch({ type: "addRecord", record: toPerformanceRecord(stats, targetId) as never });
-      }
-      importedCount += 1;
-    }
+    const { imported, added } = importCreatorNotes(
+      list,
+      state.notes,
+      state.records,
+      profile.contentTrack,
+      state.activeProfileId,
+      dispatch,
+    );
     if (syncState.phase === "done") {
       setSyncState({
         ...syncState,
-        matched: syncState.matched + importedCount,
-        added: syncState.added + importedCount,
+        matched: syncState.matched + imported,
+        added: syncState.added + added,
         unmatched: [],
       });
     }
-    notify(`已导入 ${importedCount} 篇小红书历史笔记及真实数据`);
+    notify(`已导入 ${imported} 篇小红书历史笔记及真实数据`);
   }
 
   const busy = syncState.phase === "syncing" || syncState.phase === "loadingQr";
@@ -273,7 +323,8 @@ export function AccountSyncCard({ notify }: { notify: (msg: string) => void }) {
             <div className="row" style={{ gap: 6, color: "var(--success)" }}>
               <CheckCircle2 size={15} aria-hidden />
               同步完成：匹配 {syncState.matched} 篇，本次新增 {syncState.added} 条记录
-              {syncState.added === 0 && syncState.matched > 0 && "（当前为今日最新数据）"}
+              {syncState.backfilled ? `，补全 ${syncState.backfilled} 篇正文` : ""}
+              {syncState.added === 0 && !syncState.backfilled && syncState.matched > 0 && "（当前为今日最新数据）"}
             </div>
           ) : syncState.unmatched.length === 0 ? (
             <div className="muted">连接成功，但创作者中心还没有已发布笔记数据。</div>
@@ -354,36 +405,27 @@ export function ReviewSyncBanner({
         return;
       }
       const { matched, unmatched } = matchCreatorNotes(state.notes, resp.notes);
-      let added = 0;
-      for (const m of matched) {
-        const shouldAdd = silent
-          ? !isAutoSyncedToday(m.note.id, state.records)
-          : hasTodayStatsIncreased(m.note.id, m.stats, state.records);
-        if (!shouldAdd) continue;
-        dispatch({ type: "addRecord", record: toPerformanceRecord(m.stats, m.note.id) as never });
-        added += 1;
-      }
-      // 自动同步期间若有未匹配的新笔记且用户手动点击刷新，也直接提示可导入或保持清晰反馈
+      let { added, backfilled } = applyMatchedSync(matched, state.records, silent, dispatch);
+      // 自动同步期间若有未匹配的新笔记且用户手动点击刷新，也直接导入并写入数据
       if (!silent && unmatched.length > 0 && matched.length === 0) {
-        for (const stats of unmatched) {
-          const targetId = `xhs-${stats.noteId}`;
-          if (!state.notes.some((n) => n.id === targetId)) {
-            dispatch({
-              type: "addNote",
-              note: toImportedNote(stats, profile.contentTrack, state.activeProfileId),
-            });
-          }
-          if (hasTodayStatsIncreased(targetId, stats, state.records)) {
-            dispatch({ type: "addRecord", record: toPerformanceRecord(stats, targetId) as never });
-            added += 1;
-          }
-        }
+        const res = importCreatorNotes(
+          unmatched,
+          state.notes,
+          state.records,
+          profile.contentTrack,
+          state.activeProfileId,
+          dispatch,
+        );
+        added += res.added;
+        backfilled += res.backfilled;
       }
       const msg = added > 0
-        ? `已同步 ${added} 条最新笔记数据`
-        : `已连接小红书创作者中心 · 已扫描 ${resp.notes.length} 篇笔记（均为最新）`;
+        ? `已同步 ${added} 条最新笔记数据${backfilled > 0 ? `，补全 ${backfilled} 篇正文` : ""}`
+        : backfilled > 0
+          ? `已补全 ${backfilled} 篇笔记正文`
+          : `已连接小红书创作者中心 · 已扫描 ${resp.notes.length} 篇笔记（均为最新）`;
       setLastSummary(msg);
-      if (added > 0 || !silent) notify(msg);
+      if (added > 0 || backfilled > 0 || !silent) notify(msg);
     } catch (e) {
       if (!silent) notify(formatSyncError(e, "同步失败"));
     } finally {

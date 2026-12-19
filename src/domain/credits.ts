@@ -1,38 +1,31 @@
 /**
- * 平台商业算力积分体系（按业务价值计费）
+ * 平台商业算力积分体系（按业务价值分层定价）
  *
  * 1. 积分面额与商业模型：
  *    - 100 积分 = 1 元人民币（即 1 积分 = 0.01 元 = 1 分钱）
- *    - 新注册用户：赠送 100 积分体验额度（可体验 5 篇完整成稿或 10~20 次灵感策划，体验完毕触发升级付费）
- *    - Pro 专业版：¥39 / 月，包含 1,000 积分 / 月（刚好满足单人创作者全月 30~50 篇发文全链路闭环，次月按期续费）
- *    - Team 团队版：¥199 / 月，包含 6,000 积分 / 月（满足代运营团队高频矩阵发文）
+ *    - 新注册用户：赠送 100 积分体验额度（可写 6 篇 AI 笔记或体验约 3 篇全流程创作）
+ *    - Pro 专业版：¥39 / 月，包含 1,000 积分 / 月（可写约 66 篇 AI 笔记或 35+ 篇全链路精雕笔记）
+ *    - Team 团队版：¥199 / 月，包含 6,000 积分 / 月（满足团队高频矩阵发文）
  *
- * 2. 各功能模块价值积分定额（整数扣点）：
- *    - 爆款标题工坊: 5 积分 / 次
- *    - 热点选题挖掘: 10 积分 / 次
- *    - SEO 关键词策划: 10 积分 / 次
- *    - 标杆案例结构拆解: 10 积分 / 次
- *    - 封面卖点与视觉方案: 10 积分 / 次
- *    - 多页 3:4 排版方案: 10 积分 / 次
- *    - AI 配图方案与生图 Prompt: 15 积分 / 次
- *    - 单篇爆款笔记成稿: 20 积分 / 篇
- *    - 账号全案定位方案: 50 积分 / 次
- *    - 一周 7 篇批量流水线: 120 积分 / 批
- *    - 起号总控 / 账号体检 / 笔记复盘 / PNG 渲染: 免费 · 0 积分
- *    - 自建 API Key 模式: 全功能免扣平台积分（0 积分）
+ * 2. 各功能模块价值积分定额（四档分层，整数扣点）：
+ *    - 免费基础 (0 积分)：账号诊断 / 账号体检 / 笔记复盘 / 本地模板与拆词 / 手动创作 / PNG 导出 / 自建 Key
+ *    - 轻量辅助 (5 积分)：爆款标题 / AI 热点选题 / AI 搜索拓词 / AI 案例拆解 / AI 封面方案
+ *    - 结构方案 (10 积分)：AI 账号定位与简介 / AI 多页 3:4 排版 / AI 系列配图方案
+ *    - 核心成稿 (15 积分)：单篇 AI 爆款笔记成稿（一周 7 篇批量流水线 90 积分）
  */
 
 export const FEATURE_CREDITS: Record<string, number> = {
   titles: 5,
-  hotspot: 10,
-  keywords: 10,
-  case_extract: 10,
-  cover: 10,
+  hotspot: 5,
+  topics: 5,
+  keywords: 5,
+  case_extract: 5,
+  cover: 5,
+  positioning: 10,
   layout: 10,
-  imaging: 15,
-  writer: 20,
-  positioning: 50,
-  writer_batch: 120,
+  imaging: 10,
+  writer: 15,
+  writer_batch: 90,
   buddy: 0,
   audit: 0,
   analytics: 0,
@@ -56,158 +49,158 @@ export const FEATURE_CREDIT_RULES: FeatureCreditRule[] = [
   // 1. 策划阶段
   {
     id: "buddy",
-    name: "起号总控教练",
+    name: "账号诊断",
     category: "策划",
     credits: 0,
     isFree: true,
     unit: "次",
-    description: "账号全量健康度与卡点诊断，纯本地确定性规则引擎，0 API 消耗",
+    description: "结合档案与内容数据判断当前阶段与卡点，纯本地规则引擎",
     engine: "free",
   },
   {
     id: "positioning",
-    name: "账号全案定位",
+    name: "AI 账号定位与简介",
     category: "策划",
-    credits: 50,
+    credits: 10,
     isFree: false,
     unit: "次",
-    description: "高价值全案交付：一句话定位、人设四件套、4 大内容支柱与 3 个月增长里程碑",
-    engine: "ai",
+    description: "根据赛道、受众与目标生成一句话定位、主页简介及可直接写的方向（本地模板免费）",
+    engine: "free+ai",
   },
   {
     id: "hotspot",
-    name: "热点选题挖掘",
+    name: "AI 热点选题挖掘",
     category: "策划",
-    credits: 10,
+    credits: 5,
     isFree: false,
     unit: "次",
-    description: "全网热帖趋势分析、切入角度、机会分计算与差异化选题候选（含热榜联动）",
-    engine: "ai",
+    description: "结合热帖趋势生成差异化选题候选与开头钩子（本地选题与手动添加免费）",
+    engine: "free+ai",
   },
   {
     id: "keywords",
-    name: "关键词 SEO 策划",
+    name: "AI 搜索埋词与拓词",
     category: "策划",
-    credits: 10,
+    credits: 5,
     isFree: false,
     unit: "次",
-    description: "8-10 个核心/长尾/场景/人群词全矩阵，含各位置埋词指引与竞争度剖析",
-    engine: "ai",
+    description: "扩展核心/长尾/场景/人群词并给出标题与正文埋词建议（本地提取免费）",
+    engine: "free+ai",
   },
   {
     id: "case_extract",
-    name: "标杆爆款案例拆解",
+    name: "AI 爆款案例拆解",
     category: "策划",
-    credits: 10,
+    credits: 5,
     isFree: false,
     unit: "次",
-    description: "从对标链接或正文提炼高转化骨架、开头钩子与排版结构",
+    description: "从热榜样本或输入文本中拆解高转化开头钩子与段落骨架",
     engine: "ai",
   },
 
   // 2. 创作阶段
   {
     id: "titles",
-    name: "爆款标题工坊",
+    name: "AI 爆款标题生成",
     category: "创作",
     credits: 5,
     isFree: false,
     unit: "次",
-    description: "批量生成 6+ 组候选二极管标题、四维评分与点击钩子深度分析",
+    description: "批量生成多风格标题候选，提供钩子/长度/情绪/具体性四维评分",
     engine: "ai",
   },
   {
     id: "writer",
-    name: "爆款笔记成稿",
+    name: "AI 爆款笔记成稿",
     category: "创作",
-    credits: 20,
+    credits: 15,
     isFree: false,
     unit: "篇",
-    description: "核心交付物：黄金 3 秒首句破题、手机端短段呼吸感排版、五感具象细节与首评埋雷",
+    description: "产出完整正文、多组候选标题、话题标签、封面文案与首评互动引导",
     engine: "free+ai",
   },
   {
     id: "writer_batch",
     name: "批量生成一周内容 (7篇)",
     category: "创作",
-    credits: 120,
+    credits: 90,
     isFree: false,
     unit: "批",
-    description: "流水线一键产出一周 7 篇不同选题的完整图文草稿与发布物料",
+    description: "一次生成 7 篇不同选题的完整图文草稿，比单篇累计更优惠",
     engine: "ai",
   },
   {
     id: "writer_manual",
-    name: "手动写作与排版",
+    name: "手动写作与编辑",
     category: "创作",
     credits: 0,
     isFree: true,
     unit: "篇",
-    description: "创作者自由手写正文、打标签存草稿，不消耗算力",
+    description: "手动撰写正文、整理标签与保存到内容库，不消耗算力积分",
     engine: "free",
   },
 
   // 3. 制作阶段
   {
     id: "cover",
-    name: "封面卖点与文案设计",
+    name: "AI 封面卖点与配色方案",
     category: "制作",
-    credits: 10,
+    credits: 5,
     isFree: false,
     unit: "次",
-    description: "提炼极端抓眼封面大字文案（≤10字）、推荐 2-3 套高点击配色视觉方案",
+    description: "提炼抓眼封面主副文案并推荐视觉配色方案（导出 3:4 图片免费）",
     engine: "free+ai",
   },
   {
     id: "layout",
-    name: "多页 3:4 图文排版",
+    name: "AI 多页 3:4 图文排版",
     category: "制作",
     credits: 10,
     isFree: false,
     unit: "次",
-    description: "将长文拆解为 4-10 页瀑布流卡片结构（封面/正文/总结/互动）",
+    description: "将长文拆解为 4-10 页 3:4 图文卡片结构并支持逐页微调",
     engine: "free+ai",
   },
   {
     id: "imaging",
-    name: "AI 配图方案与绘图 Prompt",
+    name: "AI 系列配图方案与提示词",
     category: "制作",
-    credits: 15,
+    credits: 10,
     isFree: false,
     unit: "次",
-    description: "系列视觉风格指南、统一调色盘及 Midjourney/SD 生图提示词",
+    description: "生成系列视觉风格指南、统一调色盘与生图提示词",
     engine: "ai",
   },
   {
     id: "render",
-    name: "3:4 高清 PNG 封面海报导出",
+    name: "3:4 高清 PNG 图片导出",
     category: "制作",
     credits: 0,
     isFree: true,
     unit: "张",
-    description: "本地服务端无头 Chromium 渲染 1080×1440 高清图片，免额度导出",
+    description: "渲染导出 1080×1440 高清封面与多页图文卡片，永久免费",
     engine: "free",
   },
 
   // 4. 诊断与复盘
   {
     id: "audit",
-    name: "账号六维体检诊断",
+    name: "账号六维体检",
     category: "复盘",
     credits: 0,
     isFree: true,
     unit: "次",
-    description: "定位/储备/节奏/执行/数据/合规六维雷达打分与速赢策略，免费执行",
+    description: "定位/储备/节奏/执行/数据/合规六维雷达打分与速赢建议",
     engine: "free",
   },
   {
     id: "analytics",
-    name: "单篇笔记数据复盘",
+    name: "单篇笔记复盘",
     category: "复盘",
     credits: 0,
     isFree: true,
     unit: "次",
-    description: "对照大盘基准线定位卡点问题（点击率/互动率/完读率），免费执行",
+    description: "对照基准线定位点击率、互动率与完读率卡点并沉淀经验",
     engine: "free",
   },
 ];

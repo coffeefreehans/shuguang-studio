@@ -1,5 +1,7 @@
 import {
+  createHash,
   randomBytes,
+  randomInt,
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
@@ -23,6 +25,18 @@ export function verifyPassword(
   return (
     hash.length === expectedBuf.length && timingSafeEqual(hash, expectedBuf)
   );
+}
+
+/** 使用 SHA-256 + timingSafeEqual 校验管理员密码，防止时序侧信道。 */
+export function verifyAdminPassword(input: string, expected: string): boolean {
+  const a = createHash("sha256").update(input).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+/** 使用密码学安全随机数生成 6 位数字验证码。 */
+export function generateVerificationCode(): string {
+  return String(randomInt(100_000, 1_000_000));
 }
 
 export function newToken(): string {

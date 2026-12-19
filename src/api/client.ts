@@ -5,6 +5,7 @@ import type {
   HotPostRanking,
   RankingPeriod,
 } from "../domain/hotposts";
+import type { InspirationResponse } from "../domain/inspiration";
 import type { ToolId } from "../domain/xhs/registry";
 
 /** API 地址：同源固定 /api（分离部署由构建期 VITE_API_BASE 决定）；不对用户暴露可配置入口。 */
@@ -118,21 +119,11 @@ export function apiSendCode(
   return request("/auth/send-code", { body: { email, type } });
 }
 
-export function apiForgotPassword(
-  email: string,
-): Promise<{ ok: boolean; token?: string; message: string }> {
-  return request("/auth/forgot-password", { body: { email } });
-}
-
 export function apiResetPassword(
-  credentials: { token?: string; email?: string; code?: string } | string,
+  credentials: { email: string; code: string },
   newPassword: string,
 ): Promise<{ ok: boolean; message: string; token?: string; user?: ApiUser }> {
-  const body =
-    typeof credentials === "string"
-      ? { token: credentials, newPassword }
-      : { ...credentials, newPassword };
-  return request("/auth/reset-password", { body });
+  return request("/auth/reset-password", { body: { ...credentials, newPassword } });
 }
 
 export function apiLogout(token: string): Promise<{ ok: boolean }> {
@@ -313,6 +304,8 @@ export interface CommentAnalysisResp {
 export interface CreatorNoteStats {
   noteId: string;
   title: string;
+  bodyText?: string;
+  tags?: string[];
   views: number;
   likes: number;
   favorites: number;
@@ -332,8 +325,8 @@ export function apiMyNotesStatus(token: string): Promise<{ connected: boolean }>
   return request("/xhs/my-notes/status", { token, method: "GET" });
 }
 
-/** 连接我的号：返回创作者中心登录二维码 */
-export function apiMyNotesQr(token: string): Promise<{ qrCode: string }> {
+/** 连接我的号：返回创作者中心登录二维码（或已连接状态） */
+export function apiMyNotesQr(token: string): Promise<{ connected?: boolean; qrCode: string }> {
   return request("/xhs/my-notes/qr", { token, method: "POST" });
 }
 
@@ -383,66 +376,6 @@ export function apiRender(
   return request("/render", { token, body: payload });
 }
 
-export function apiSubscribe(
-  token: string,
-  plan: Plan,
-  period: string = "monthly",
-): Promise<{ user: ApiUser; message: string; simulated: boolean }> {
-  return request("/billing/subscribe", { token, body: { plan, period } });
-}
-
-export function apiCheckout(
-  token: string,
-  plan: Plan,
-  period: string = "monthly",
-  channel: string = "wechat",
-): Promise<{
-  orderId: string;
-  amount: number;
-  currency: string;
-  status: string;
-  channel: string;
-  expireAt: number;
-  message: string;
-}> {
-  return request("/billing/checkout", { token, body: { plan, period, channel } });
-}
-
-export function apiCreatePay(
-  token: string,
-  orderId: string,
-  channel: string = "wechat",
-): Promise<{
-  orderId: string;
-  amount: number;
-  channel: string;
-  qrCodeUrl: string;
-  payUrl: string;
-  expireAt?: number;
-}> {
-  return request("/billing/create-pay", { token, body: { orderId, channel } });
-}
-
-export function apiGetOrder(
-  token: string,
-  orderId: string,
-): Promise<{
-  order: {
-    id: string;
-    status: string;
-    amount: number;
-    plan: string;
-    channel?: string;
-    paidAt?: number;
-    expireAt?: number;
-  };
-}> {
-  return request(`/billing/orders/${encodeURIComponent(orderId)}`, {
-    method: "GET",
-    token,
-  });
-}
-
 export function apiStripeCheckout(
   token: string,
   payload: { plan: string; period: string },
@@ -455,13 +388,6 @@ export function apiStripeVerify(
   sessionId: string,
 ): Promise<{ user?: ApiUser; alreadyPaid?: boolean; message?: string }> {
   return request("/billing/stripe/verify", { token, body: { sessionId } });
-}
-
-export function apiTriggerWebhook(
-  token: string,
-  orderId: string,
-): Promise<{ ok: boolean; orderId: string; tradeNo: string; message: string }> {
-  return request("/billing/webhook", { token, body: { orderId } });
 }
 
 export interface TeamRow {
@@ -544,7 +470,14 @@ export function apiAdminLogin(password: string): Promise<{ token: string }> {
 
 export function apiAdminStats(
   adminToken: string,
-): Promise<{ users: number; paidUsers: number; orders: number; revenue: number }> {
+): Promise<{
+  users: number;
+  paidUsers: number;
+  orders: number;
+  revenue: number;
+  revenueUsd?: number;
+  revenueCny?: number;
+}> {
   return request("/admin/stats", { method: "GET", token: adminToken });
 }
 
@@ -677,7 +610,7 @@ export interface ExtractCaseParams {
 export function apiExtractCase(
   token: string,
   data: ExtractCaseParams,
-): Promise<{ caseTemplate: CaseTemplate }> {
+): Promise<{ caseTemplate: CaseTemplate; creditsDeducted?: number; usage?: ApiUser }> {
   return request("/cases/extract", { token, body: data });
 }
 
@@ -686,4 +619,25 @@ export function apiAdminSyncHotPosts(
   adminToken: string,
 ): Promise<HotPostSyncResult> {
   return request("/admin/hot-posts/sync", { token: adminToken });
+}
+
+/** 读取创作者中心「笔记灵感」与「官方活动」缓存及连接状态。 */
+export function apiGetInspirations(
+  token?: string,
+): Promise<InspirationResponse> {
+  return request("/xhs/inspiration", { method: "GET", token });
+}
+
+/** 实时同步创作者中心「笔记灵感」与「活动中心」官方热门话题。 */
+export function apiSyncInspirations(
+  token: string,
+): Promise<InspirationResponse> {
+  return request("/xhs/inspiration/sync", { method: "POST", token });
+}
+
+/** 免扫码：从全站热榜实时刷新并提炼各赛道热门话题与主题。 */
+export function apiRefreshHotInspirations(
+  token?: string,
+): Promise<InspirationResponse> {
+  return request("/xhs/inspiration/refresh-hot", { method: "POST", token });
 }

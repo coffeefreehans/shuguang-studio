@@ -7,6 +7,11 @@ import type {
   PerformanceRecord,
   PublishPackage,
 } from "../src/domain/types";
+import type {
+  InspirationSampleNote,
+  InspirationSourceKind,
+  InspirationTopic,
+} from "../src/domain/inspiration";
 
 // node:sqlite 为 Node 22.5+ 新内置模块，Vite 5 内置清单未收录；
 // 经 createRequire 在运行时加载，保证 tsx / vitest / node 三种环境一致可用
@@ -144,6 +149,7 @@ export function getDb(): SqliteDatabase {
     const dir = path.dirname(DB_PATH);
     mkdirSync(dir, { recursive: true });
     db = new DatabaseSync(DB_PATH);
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
     db.exec(`
       CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -343,6 +349,31 @@ export function getDb(): SqliteDatabase {
         last_checked INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS creator_inspirations (
+        user_id INTEGER NOT NULL,
+        id TEXT NOT NULL,
+        category TEXT NOT NULL,
+        official_tag TEXT NOT NULL,
+        buff TEXT NOT NULL DEFAULT '',
+        heat_index INTEGER NOT NULL DEFAULT 80,
+        title_candidates_json TEXT NOT NULL DEFAULT '[]',
+        angle TEXT NOT NULL DEFAULT '',
+        why_hot TEXT NOT NULL DEFAULT '',
+        recommended_tags_json TEXT NOT NULL DEFAULT '[]',
+        goal TEXT NOT NULL DEFAULT '经验分享',
+        source_kind TEXT NOT NULL DEFAULT 'topic',
+        join_num INTEGER NOT NULL DEFAULT 0,
+        view_num INTEGER NOT NULL DEFAULT 0,
+        source_url TEXT NOT NULL DEFAULT '',
+        start_time INTEGER NOT NULL DEFAULT 0,
+        end_time INTEGER NOT NULL DEFAULT 0,
+        sample_notes_json TEXT NOT NULL DEFAULT '[]',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      );
+      CREATE INDEX IF NOT EXISTS idxCreatorInspirationsUserOrder
+        ON creator_inspirations (user_id, sort_order ASC, heat_index DESC);
     `);
   }
   return db;
@@ -882,6 +913,21 @@ export function totalRevenue(): number {
   return row.s;
 }
 
+export function totalRevenueByCurrency(): { cny: number; usd: number } {
+  const rows = getDb()
+    .prepare(
+      "SELECT UPPER(currency) AS cur, COALESCE(SUM(amount), 0) AS s FROM orders WHERE status = 'paid' GROUP BY UPPER(currency)",
+    )
+    .all() as unknown as Array<{ cur: string; s: number }>;
+  let cny = 0;
+  let usd = 0;
+  for (const r of rows) {
+    if (r.cur === "USD") usd += Number(r.s || 0);
+    else cny += Number(r.s || 0);
+  }
+  return { cny, usd };
+}
+
 export function countOrders(): number {
   const row = getDb()
     .prepare("SELECT COUNT(*) AS c FROM orders")
@@ -1184,4 +1230,102 @@ export function pruneHotPostSnapshots(before: number): void {
   getDb()
     .prepare("DELETE FROM hotPostSnapshots WHERE capturedAt < ?")
     .run(before);
+}
+
+/** 替换指定用户的创作者中心官方灵感与活动缓存。 */
+export function replaceCreatorInspirations(
+  userId: number,
+  items: InspirationTopic[],
+): number {
+  const now = Date.now();
+  const database = getDb();
+  database.exec("BEGIN");
+  try {
+    database.prepare("DELETE FROM creator_inspirations WHERE user_id = ?").run(userId);
+    const insert = database.prepare(`
+      INSERT INTO creator_inspirations (
+        user_id, id, category, official_tag, buff, heat_index,
+        title_candidates_json, angle, why_hot, recommended_tags_json,
+        goal, source_kind, join_num, view_num, source_url,
+        start_time, end_time, sample_notes_json, sort_order, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    items.forEach((item, index) => {
+      insert.run(
+        userId,
+        item.id,
+        item.category,
+        item.officialTag,
+        item.buff,
+        item.heatIndex,
+        JSON.stringify(item.titleCandidates),
+        item.angle,
+        item.whyHot,
+        JSON.stringify(item.recommendedTags),
+        item.goal,
+        item.sourceKind ?? "topic",
+        item.joinNum ?? 0,
+        item.viewNum ?? 0,
+        item.sourceUrl ?? "",
+        item.startTime ?? 0,
+        item.endTime ?? 0,
+        JSON.stringify(item.sampleNotes ?? []),
+        index,
+        now,
+      );
+    });
+    database.exec("COMMIT");
+    return now;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** 读取指定用户的创作者中心官方灵感与活动缓存。 */
+export function listCreatorInspirations(userId: number): {
+  items: InspirationTopic[];
+  updatedAt: number | null;
+} {
+  const rows = getDb()
+    .prepare(
+      "SELECT * FROM creator_inspirations WHERE user_id = ? ORDER BY sort_order ASC, heat_index DESC",
+    )
+    .all(userId) as Array<Record<string, unknown>>;
+  if (rows.length === 0) {
+    return { items: [], updatedAt: null };
+  }
+  let maxUpdatedAt = 0;
+  const items: InspirationTopic[] = rows.map((row) => {
+    const updatedAt = Number(row.updated_at || 0);
+    if (updatedAt > maxUpdatedAt) maxUpdatedAt = updatedAt;
+    const parseArray = <T>(raw: unknown): T[] => {
+      try {
+        const parsed = JSON.parse(String(raw ?? "[]"));
+        return Array.isArray(parsed) ? (parsed as T[]) : [];
+      } catch {
+        return [];
+      }
+    };
+    return {
+      id: String(row.id ?? ""),
+      category: String(row.category ?? "官方话题"),
+      officialTag: String(row.official_tag ?? ""),
+      buff: String(row.buff ?? ""),
+      heatIndex: Number(row.heat_index ?? 80),
+      titleCandidates: parseArray<string>(row.title_candidates_json),
+      angle: String(row.angle ?? ""),
+      whyHot: String(row.why_hot ?? ""),
+      recommendedTags: parseArray<string>(row.recommended_tags_json),
+      goal: String(row.goal ?? "经验分享") as InspirationTopic["goal"],
+      sourceKind: String(row.source_kind ?? "topic") as InspirationSourceKind,
+      joinNum: Number(row.join_num ?? 0) || undefined,
+      viewNum: Number(row.view_num ?? 0) || undefined,
+      sourceUrl: String(row.source_url ?? "") || undefined,
+      startTime: Number(row.start_time ?? 0) || undefined,
+      endTime: Number(row.end_time ?? 0) || undefined,
+      sampleNotes: parseArray<InspirationSampleNote>(row.sample_notes_json),
+    };
+  });
+  return { items, updatedAt: maxUpdatedAt || null };
 }

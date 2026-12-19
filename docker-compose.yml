@@ -6,21 +6,24 @@ services:
       context: .
       args:
         # C 端上线：VITE_DEPLOYMENT_MODE=cloud 开通注册/订阅/升级完整链路
-        VITE_DEPLOYMENT_MODE: ${VITE_DEPLOYMENT_MODE:-community}
-        VITE_USER_PROVIDED_AI_KEY: ${VITE_USER_PROVIDED_AI_KEY:-true}
+        VITE_DEPLOYMENT_MODE: ${VITE_DEPLOYMENT_MODE:-cloud}
+        VITE_USER_PROVIDED_AI_KEY: ${VITE_USER_PROVIDED_AI_KEY:-false}
     # 容器以 xvfb-run 作为入口进程；必须用 init 转发信号，
     # 否则 PID 1 收不到 Xvfb 的 SIGUSR1 就绪信号，xvfb-run 会永久卡死
     init: true
     ports:
       - "8787:8787"
     environment:
+      NODE_ENV: production
       REDNOTE_PORT: "8787"
       REDNOTE_DB_PATH: /data/rednote.db
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      APP_ORIGIN: ${APP_ORIGIN:-https://sg.followaigc.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请在 .env 中配置 ADMIN_PASSWORD}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_MODELS: ${OPENAI_MODELS:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       XHS_BROWSER_PATH: /usr/bin/chromium
       XHS_PROFILE_PATH: /data/xhs-profile
       XHS_HEADLESS: "false"

@@ -23,6 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { Plan } from "../domain/types";
+import type { ToolId } from "../domain/xhs/registry";
 import { getQuota, quotaRemaining } from "../domain/entitlements";
 import { getActiveProfile, useStore } from "../store/store";
 import { BrandLogo } from "./BrandLogo";
@@ -93,6 +94,7 @@ const NAV_GROUPS: NavGroup[] = [
 interface LayoutProps {
   page: Page;
   onNavigate: (p: Page) => void;
+  onOpenStudioTool?: (toolId?: ToolId) => void;
   subTab?: string;
   onNavigateSubTab?: (p: Page, subTab: string) => void;
   plan: Plan;
@@ -104,6 +106,7 @@ interface LayoutProps {
 export function Layout({
   page,
   onNavigate,
+  onOpenStudioTool,
   subTab,
   onNavigateSubTab,
   plan,
@@ -176,7 +179,8 @@ export function Layout({
                 className="sidebar-dropdown-item"
                 onClick={() => {
                   setCreateMenuOpen(false);
-                  onNavigate("generate");
+                  if (onOpenStudioTool) onOpenStudioTool("writer");
+                  else onNavigate("generate");
                 }}
               >
                 <FileText size={15} style={{ color: "#ff2442", flexShrink: 0 }} />
@@ -207,8 +211,8 @@ export function Layout({
               >
                 <ShieldCheck size={15} style={{ color: "#10b981", flexShrink: 0 }} />
                 <div>
-                  <div className="strong" style={{ fontSize: 13 }}>敏感词合规自查</div>
-                  <div className="muted" style={{ fontSize: 11 }}>秒级排查违禁词与限流风险</div>
+                  <div className="strong" style={{ fontSize: 13 }}>创作百科</div>
+                  <div className="muted" style={{ fontSize: 11 }}>敏感词合规 · AI检测 · 去AI改写</div>
                 </div>
               </button>
             </div>
@@ -226,7 +230,13 @@ export function Layout({
                   <div key={item.page}>
                     <button
                       className={`nav-item ${isActive ? "active" : ""}`}
-                      onClick={() => onNavigate(item.page)}
+                      onClick={() => {
+                        if (item.page === "generate" && onOpenStudioTool) {
+                          onOpenStudioTool(undefined);
+                        } else {
+                          onNavigate(item.page);
+                        }
+                      }}
                       aria-current={isActive ? "page" : undefined}
                       title={isCollapsed ? item.label : undefined}
                       style={{ position: "relative" }}

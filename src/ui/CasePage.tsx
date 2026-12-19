@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import {
   BookOpen,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Copy,
   ExternalLink,
   Flame,
   Layers,
+  Pencil,
   Plus,
   Search,
   Sparkles,
@@ -73,7 +73,7 @@ export function CasePage({
   const [goalFilter, setGoalFilter] = useState<"all" | ContentGoal>("all");
   const [sourceFilter, setSourceFilter] = useState<"all" | CaseSourceKind>("all");
   const [sortBy, setSortBy] = useState<"heat" | "used" | "interaction">("heat");
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [detailCaseId, setDetailCaseId] = useState<string | null>(null);
   const [modal, setModal] = useState<{ case: CaseTemplate | null } | null>(null);
   const [form, setForm] = useState<CaseForm>({ ...EMPTY_FORM });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -188,14 +188,10 @@ export function CasePage({
     )[0];
   }, [rankedCases]);
 
-  function toggleExpanded(id: string) {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  const detailCase = useMemo(
+    () => (detailCaseId ? rankedCases.find((c) => c.id === detailCaseId) ?? null : null),
+    [detailCaseId, rankedCases],
+  );
 
   function openNew() {
     setForm({ ...EMPTY_FORM });
@@ -281,251 +277,76 @@ export function CasePage({
     onNavigate("generate");
   }
 
-  function renderCaseCard(c: (typeof rankedCases)[number]) {
-    const isExpanded = expandedIds.has(c.id);
-    const sourceUrl = getCaseSourceUrl(c);
-    const exampleText = c.exampleTitle || c.sourceTitle || "（未填写示例标题）";
-
-    // 提取骨架推进微步骤
-    const stepPills = c.outline.map((step) => {
-      const clean = step.replace(/^[·•\-]\s*/, "");
-      const colonIdx = clean.search(/[:：]/);
-      if (colonIdx > 0 && colonIdx <= 6) {
-        return clean.slice(0, colonIdx);
-      }
-      return clean.slice(0, 5);
-    });
+  function renderCaseRow(c: (typeof rankedCases)[number]) {
+    const sourceBadgeCls =
+      c.sourceKind === "builtin"
+        ? "case-badge case-badge-builtin"
+        : c.sourceKind === "hot"
+          ? "case-badge case-badge-hot"
+          : "case-badge case-badge-custom";
+    const sourceLabel =
+      c.sourceKind === "builtin"
+        ? "默认模板"
+        : c.sourceKind === "hot"
+          ? "热榜拆解"
+          : "自定义";
+    const exampleOrSource = (c.exampleTitle || c.sourceTitle || "").trim();
+    const subSummary =
+      c.sourceKind === "hot" && exampleOrSource && exampleOrSource !== c.name.trim()
+        ? `示例：${exampleOrSource}`
+        : c.description || exampleOrSource || c.hook;
 
     return (
-      <div className="case-card-v2" key={c.id}>
-        {/* 卡片头部 */}
-        <div className="case-card-top">
-          <div className="case-card-title-group">
-            <div className="case-card-title-row">
-              <h3 className="case-card-name">{c.name}</h3>
-              {c.sourceKind === "builtin" ? (
-                <span className="case-badge case-badge-builtin">默认模板</span>
-              ) : c.sourceKind === "hot" ? (
-                <span className="case-badge case-badge-hot">热榜拆解</span>
-              ) : (
-                <span className="case-badge case-badge-custom">自定义</span>
-              )}
-            </div>
-            <div className="case-card-desc">{c.description}</div>
+      <div
+        className="compact-row"
+        key={c.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => setDetailCaseId(c.id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setDetailCaseId(c.id);
+          }
+        }}
+      >
+        <div className="compact-row-main">
+          <div className="compact-row-title-line">
+            <span className="compact-row-title">{c.name}</span>
+            <span className={sourceBadgeCls}>{sourceLabel}</span>
+            {c.track && <span className="case-row-track">{c.track}</span>}
           </div>
+          <div className="compact-row-sub">
+            <span className="compact-row-ellipsis">{subSummary}</span>
+          </div>
+        </div>
 
-          <div
-            className="case-card-heat-pill"
+        <div className="compact-row-right">
+          {c.goals[0] && <span className="badge case-row-goal">{c.goals[0]}</span>}
+          {c.usedCount > 0 && (
+            <span className="case-used-hint" title="你在历史复盘中已套用该案例">
+              已用 {c.usedCount}
+            </span>
+          )}
+          <span
+            className="case-row-heat"
             title="综合热榜来源与你的复盘表现计算"
           >
             <Flame size={13} className="case-heat-icon" aria-hidden />
-            <span className="case-heat-val">{c.dynamicHeat}</span>
-            <span className="case-heat-label">热度</span>
-          </div>
-        </div>
-
-        {/* 示例标题（热榜拆解带跳转链接） */}
-        <div className="case-card-example">
-          <span className="case-example-tag">示例</span>
-          {sourceUrl ? (
-            <a
-              href={sourceUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="case-example-link"
-              title={`点击跳转原笔记：${exampleText}`}
-            >
-              <span className="case-example-title">{exampleText}</span>
-              <span className="case-example-jump-badge">
-                原帖 <ExternalLink size={11} aria-hidden />
-              </span>
-            </a>
-          ) : (
-            <span className="case-example-title" title={exampleText}>
-              {exampleText}
-            </span>
-          )}
-          {c.sourceNoteId && onOpenHotPost && (
-            <button
-              type="button"
-              className="case-example-hot-btn"
-              onClick={() => onOpenHotPost(c.sourceNoteId!, c.sourceCategory)}
-              title="跳回全网热榜查看该笔记"
-            >
-              热榜定位
-            </button>
-          )}
-          {c.track && <span className="case-example-track">{c.track}</span>}
-        </div>
-
-        {/* 黄金 3 秒钩子 */}
-        <div className="case-hook-card">
-          <div className="case-hook-header">
-            <span className="case-hook-badge">⚡ 黄金 3 秒开头钩子</span>
-          </div>
-          <div className="case-hook-text">“ {c.hook} ”</div>
-        </div>
-
-        {/* 骨架推进微流程 */}
-        <div className="case-steps-flow">
-          <span className="case-steps-label">推进骨架:</span>
-          <div className="case-steps-track">
-            {stepPills.map((step, idx) => (
-              <span key={idx} className="case-step-chip">
-                <span className="case-step-num">{idx + 1}</span>
-                <span className="case-step-name">{step}</span>
-                {idx < stepPills.length - 1 && (
-                  <span className="case-step-arrow">→</span>
-                )}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* 展开的深度拆解抽屉 */}
-        {isExpanded && (
-          <div className="case-detail-drawer">
-            {/* 正文段落骨架 */}
-            <div className="case-drawer-section">
-              <div className="case-drawer-title">正文段落推进骨架</div>
-              <div className="case-outline-list">
-                {c.outline.map((o, idx) => (
-                  <div key={idx} className="case-outline-item">
-                    <span className="case-outline-idx">{idx + 1}</span>
-                    <span className="case-outline-content">
-                      {o.replace(/^[·•\-]\s*/, "")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 写法技巧要点 */}
-            {c.writingTips && (
-              <div className="case-drawer-section">
-                <div className="case-drawer-title">写法要点与技巧</div>
-                <div className="case-drawer-body">{c.writingTips}</div>
-              </div>
-            )}
-
-            {/* 为什么能爆 */}
-            {c.why && (
-              <div className="case-drawer-section">
-                <div className="case-drawer-title case-drawer-why">
-                  为什么能爆（底层逻辑）
-                </div>
-                <div className="case-drawer-body">{c.why}</div>
-              </div>
-            )}
-
-            {/* 避坑提醒 */}
-            {c.avoid && c.avoid !== "（未填写）" && (
-              <div className="case-drawer-section">
-                <div className="case-drawer-title case-drawer-avoid">避坑提醒</div>
-                <div className="case-drawer-body">{c.avoid}</div>
-              </div>
-            )}
-
-            {/* 来源热榜文章参考 */}
-            {(c.sourceTitle || sourceUrl || c.sourceNoteId) && (
-              <div className="case-source-bar">
-                <span className="case-source-txt">
-                  参考来源：<strong>{c.sourceTitle || c.exampleTitle}</strong>
-                  {c.sourceAuthor ? ` (@${c.sourceAuthor})` : ""}
-                </span>
-                <div className="row" style={{ gap: 10, flexShrink: 0 }}>
-                  {c.sourceNoteId && onOpenHotPost && (
-                    <button
-                      type="button"
-                      className="case-source-link case-source-link-btn"
-                      onClick={() => onOpenHotPost(c.sourceNoteId!, c.sourceCategory)}
-                    >
-                      跳回热榜
-                    </button>
-                  )}
-                  {sourceUrl && (
-                    <a
-                      href={sourceUrl}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="case-source-link"
-                    >
-                      原文链接 <ExternalLink size={12} aria-hidden />
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 卡片底栏操作 */}
-        <div className="case-card-footer">
-          <div className="case-card-tags">
-            {c.goals.map((g) => (
-              <span key={g} className="badge">
-                {g}
-              </span>
-            ))}
-            {c.usedCount > 0 && (
-              <span className="case-used-hint" title="你在历史复盘中已套用该案例">
-                已用 {c.usedCount} 篇
-              </span>
-            )}
-          </div>
-
-          <div className="case-card-actions">
-            <button
-              className="case-toggle-btn"
-              onClick={() => toggleExpanded(c.id)}
-              aria-expanded={isExpanded}
-            >
-              {isExpanded ? (
-                <>
-                  收起骨架 <ChevronUp size={13} aria-hidden />
-                </>
-              ) : (
-                <>
-                  查看完整骨架 <ChevronDown size={13} aria-hidden />
-                </>
-              )}
-            </button>
-
-            <button
-              className="btn btn-sm"
-              onClick={() => duplicate(c)}
-              title="复制为自定义案例"
-            >
-              <Copy size={13} aria-hidden />
-              复制
-            </button>
-
-            {!c.builtin && (
-              <>
-                <button
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => openEdit(c)}
-                >
-                  编辑
-                </button>
-                <button
-                  className="btn btn-sm btn-ghost btn-danger"
-                  onClick={() => setConfirmDelete(c.id)}
-                  title="删除案例"
-                >
-                  <Trash2 size={13} aria-hidden />
-                </button>
-              </>
-            )}
-
-            <button
-              className="btn btn-sm btn-primary case-cta-btn"
-              onClick={() => useForGenerate(c)}
-            >
-              <Sparkles size={14} aria-hidden />
-              以此套用生成
-            </button>
-          </div>
+            {c.dynamicHeat}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary compact-row-quick-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              useForGenerate(c);
+            }}
+          >
+            <Sparkles size={13} aria-hidden />
+            套用
+          </button>
+          <ChevronRight size={16} className="compact-row-chevron" aria-hidden />
         </div>
       </div>
     );
@@ -729,8 +550,8 @@ export function CasePage({
             </div>
 
             {groupedCases.hot.length > 0 ? (
-              <div className="case-grid">
-                {groupedCases.hot.map((c) => renderCaseCard(c))}
+              <div className="compact-list">
+                {groupedCases.hot.map((c) => renderCaseRow(c))}
               </div>
             ) : (
               <div className="case-section-empty">
@@ -770,8 +591,8 @@ export function CasePage({
                   </span>
                 </div>
               </div>
-              <div className="case-grid">
-                {groupedCases.builtin.map((c) => renderCaseCard(c))}
+              <div className="compact-list">
+                {groupedCases.builtin.map((c) => renderCaseRow(c))}
               </div>
             </section>
           )}
@@ -795,8 +616,8 @@ export function CasePage({
                   </span>
                 </div>
               </div>
-              <div className="case-grid">
-                {groupedCases.custom.map((c) => renderCaseCard(c))}
+              <div className="compact-list">
+                {groupedCases.custom.map((c) => renderCaseRow(c))}
               </div>
             </section>
           )}
@@ -812,37 +633,247 @@ export function CasePage({
           )}
         </div>
       ) : (
-        <div className="case-grid mt16">
-          {filteredCases.length === 0 && (
-            <div className="empty" style={{ gridColumn: "1 / -1" }}>
-              <BookOpen size={32} className="empty-icon" aria-hidden />
-              <div className="strong" style={{ fontSize: 16 }}>
-                {sourceFilter === "hot" && sourceCounts.hot === 0
-                  ? "还没有从热榜拆解过来的案例"
-                  : sourceFilter === "custom" && sourceCounts.custom === 0
-                    ? "还没有自定义案例"
-                    : "没有匹配的案例骨架"}
+        <div className="mt16">
+          {filteredCases.length === 0 ? (
+            <div className="card">
+              <div className="empty">
+                <BookOpen size={32} className="empty-icon" aria-hidden />
+                <div className="strong" style={{ fontSize: 16 }}>
+                  {sourceFilter === "hot" && sourceCounts.hot === 0
+                    ? "还没有从热榜拆解过来的案例"
+                    : sourceFilter === "custom" && sourceCounts.custom === 0
+                      ? "还没有自定义案例"
+                      : "没有匹配的案例骨架"}
+                </div>
+                <div className="mt8 muted">
+                  {sourceFilter === "hot" && sourceCounts.hot === 0
+                    ? "去「全网热榜监控」选择任意热门笔记点击 AI 拆解，即可保存到这里并附带原帖链接"
+                    : "换个关键词或清除目标分类筛选试试"}
+                </div>
+                {sourceFilter === "hot" && (
+                  <button
+                    className="btn btn-sm btn-primary mt12"
+                    onClick={() => onNavigate("ranking")}
+                  >
+                    <TrendingUp size={14} aria-hidden />
+                    去热榜 AI 拆解
+                  </button>
+                )}
               </div>
-              <div className="mt8 muted">
-                {sourceFilter === "hot" && sourceCounts.hot === 0
-                  ? "去「全网热榜监控」选择任意热门笔记点击 AI 拆解，即可保存到这里并附带原帖链接"
-                  : "换个关键词或清除目标分类筛选试试"}
-              </div>
-              {sourceFilter === "hot" && (
-                <button
-                  className="btn btn-sm btn-primary mt12"
-                  onClick={() => onNavigate("ranking")}
-                >
-                  <TrendingUp size={14} aria-hidden />
-                  去热榜 AI 拆解
-                </button>
-              )}
+            </div>
+          ) : (
+            <div className="compact-list">
+              {filteredCases.map((c) => renderCaseRow(c))}
             </div>
           )}
-
-          {filteredCases.map((c) => renderCaseCard(c))}
         </div>
       )}
+
+      {detailCase && (() => {
+        const sourceUrl = getCaseSourceUrl(detailCase);
+        const exampleText = detailCase.exampleTitle || detailCase.sourceTitle || "";
+        return (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={detailCase.name}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDetailCaseId(null);
+            }}
+          >
+            <div className="modal-shell" style={{ maxWidth: 720 }}>
+              <button
+                className="modal-close"
+                onClick={() => setDetailCaseId(null)}
+                aria-label="关闭"
+              >
+                <X size={18} aria-hidden />
+              </button>
+              <div className="modal">
+                <div className="modal-head" style={{ paddingRight: 40, marginBottom: 12 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+                      <h2 className="modal-title" style={{ fontSize: 18 }}>
+                        {detailCase.name}
+                      </h2>
+                      {detailCase.sourceKind === "builtin" ? (
+                        <span className="case-badge case-badge-builtin">默认模板</span>
+                      ) : detailCase.sourceKind === "hot" ? (
+                        <span className="case-badge case-badge-hot">热榜拆解</span>
+                      ) : (
+                        <span className="case-badge case-badge-custom">自定义</span>
+                      )}
+                      <span
+                        className="case-card-heat-pill"
+                        title="综合热榜来源与你的复盘表现计算"
+                      >
+                        <Flame size={12} className="case-heat-icon" aria-hidden />
+                        <span className="case-heat-val">{detailCase.dynamicHeat}</span>
+                        <span className="case-heat-label">热度</span>
+                      </span>
+                    </div>
+                    {detailCase.description && (
+                      <div className="muted mt4" style={{ fontSize: 13 }}>
+                        {detailCase.description}
+                      </div>
+                    )}
+                    <div className="row wrap mt8" style={{ gap: 6 }}>
+                      {detailCase.goals.map((g) => (
+                        <span key={g} className="badge">{g}</span>
+                      ))}
+                      {detailCase.track && <span className="badge">{detailCase.track}</span>}
+                      {detailCase.usedCount > 0 && (
+                        <span className="case-used-hint">
+                          已用 {detailCase.usedCount} 篇
+                          {detailCase.avgInteraction !== null
+                            ? ` · 均互动 ${detailCase.avgInteraction}`
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {(exampleText || sourceUrl || detailCase.sourceNoteId) && (
+                  <div className="case-card-example">
+                    <span className="case-example-tag">示例</span>
+                    {sourceUrl ? (
+                      <a
+                        href={sourceUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="case-example-link"
+                        title={`点击跳转原笔记：${exampleText || "原帖"}`}
+                      >
+                        <span className="case-example-title">
+                          {exampleText || "查看原笔记"}
+                        </span>
+                        <span className="case-example-jump-badge">
+                          原帖 <ExternalLink size={11} aria-hidden />
+                        </span>
+                      </a>
+                    ) : (
+                      <span className="case-example-title" title={exampleText}>
+                        {exampleText}
+                      </span>
+                    )}
+                    {detailCase.sourceAuthor && (
+                      <span className="muted" style={{ fontSize: 11.5, flexShrink: 0 }}>
+                        @{detailCase.sourceAuthor}
+                      </span>
+                    )}
+                    {detailCase.sourceNoteId && onOpenHotPost && (
+                      <button
+                        type="button"
+                        className="case-example-hot-btn"
+                        onClick={() => {
+                          setDetailCaseId(null);
+                          onOpenHotPost(detailCase.sourceNoteId!, detailCase.sourceCategory);
+                        }}
+                      >
+                        热榜定位
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="case-hook-card">
+                  <div className="case-hook-header">
+                    <span className="case-hook-badge">⚡ 黄金 3 秒开头钩子</span>
+                  </div>
+                  <div className="case-hook-text">“ {detailCase.hook} ”</div>
+                </div>
+
+                <div className="case-detail-section">
+                  <div className="case-drawer-title">正文段落推进骨架</div>
+                  <div className="case-outline-list">
+                    {detailCase.outline.map((o, idx) => (
+                      <div key={idx} className="case-outline-item">
+                        <span className="case-outline-idx">{idx + 1}</span>
+                        <span className="case-outline-content">
+                          {o.replace(/^[·•\-]\s*/, "")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {detailCase.writingTips && (
+                  <div className="case-detail-section">
+                    <div className="case-drawer-title">写法要点与技巧</div>
+                    <div className="case-drawer-body">{detailCase.writingTips}</div>
+                  </div>
+                )}
+
+                {detailCase.why && detailCase.why !== "（未填写）" && (
+                  <div className="case-detail-section">
+                    <div className="case-drawer-title case-drawer-why">
+                      为什么能爆（底层逻辑）
+                    </div>
+                    <div className="case-drawer-body">{detailCase.why}</div>
+                  </div>
+                )}
+
+                {detailCase.avoid && detailCase.avoid !== "（未填写）" && (
+                  <div className="case-detail-section">
+                    <div className="case-drawer-title case-drawer-avoid">避坑提醒</div>
+                    <div className="case-drawer-body">{detailCase.avoid}</div>
+                  </div>
+                )}
+
+                <div className="case-detail-modal-footer">
+                  <div className="row wrap" style={{ gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => duplicate(detailCase)}
+                    >
+                      <Copy size={13} aria-hidden />
+                      复制为自定义
+                    </button>
+                    {!detailCase.builtin && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setDetailCaseId(null);
+                            openEdit(detailCase);
+                          }}
+                        >
+                          <Pencil size={13} aria-hidden />
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost btn-danger"
+                          onClick={() => setConfirmDelete(detailCase.id)}
+                        >
+                          <Trash2 size={13} aria-hidden />
+                          删除
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary case-cta-btn"
+                    onClick={() => {
+                      setDetailCaseId(null);
+                      useForGenerate(detailCase);
+                    }}
+                  >
+                    <Sparkles size={14} aria-hidden />
+                    以此套用生成
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {modal && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="编辑案例">
@@ -913,7 +944,15 @@ export function CasePage({
             <h2 className="modal-title">确认删除？</h2>
             <p className="muted mt8">删除后不可恢复。</p>
             <div className="row mt16">
-              <button className="btn btn-danger" onClick={() => { dispatch({ type: "removeCase", id: confirmDelete }); setConfirmDelete(null); notify("已删除"); }}>
+              <button
+                className="btn btn-danger"
+                onClick={() => {
+                  dispatch({ type: "removeCase", id: confirmDelete });
+                  if (detailCaseId === confirmDelete) setDetailCaseId(null);
+                  setConfirmDelete(null);
+                  notify("已删除");
+                }}
+              >
                 删除
               </button>
               <button className="btn" onClick={() => setConfirmDelete(null)}>取消</button>

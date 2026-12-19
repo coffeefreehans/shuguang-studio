@@ -94,42 +94,40 @@ export function generatePositioningPlan(input: PositioningInput): PositioningPla
   const base = personaFor(track);
 
   const statement = product
-    ? `帮${audience}用对${product}的${base.name}，专注${track}的实操与避坑`
-    : `${track}领域里最懂${audience}的${base.name}，只分享自己验证过的做法`;
+    ? `${track}｜帮${audience}选对用好${product}`
+    : `${track}｜服务${audience}的实战分享`;
 
   const persona: PersonaCard = {
     personaName: base.name,
-    oneLiner: strength
-      ? `靠「${strength}」建立信任，做${audience}最先想到的${track}参考`
-      : `以「亲测 + 说缺点」立人设，做${audience}信得过的${track}参考`,
+    oneLiner: strength ? `凭借「${strength}」输出真实可抄的${track}参考` : `只发亲测与避坑，做${audience}信任的${track}参考`,
     toneTags: [...base.toneTags, ...((input.tone ?? "").trim() ? [(input.tone ?? "").trim()] : [])],
-    bioSuggestion: `${track}重度实践者 ｜ 只发自己验证过的 ｜ 关注我，少走弯路`,
+    bioSuggestion: `${track}实践者 ｜ 只分享验证过的做法 ｜ 关注少走弯路`,
     avatarKeywords: base.avatar,
     doNot: [
-      "不要接与定位无关的广告，一次掉粉两次塌房",
-      "不要编造体验，翻车成本远高于流量收益",
-      "不要追与人群无关的热点，稀释账号标签",
+      "不接与定位无关的广子",
+      "不编造亲测体验",
+      "不追无关人群热点",
     ],
   };
 
   const segments: AudienceSegment[] = [
     {
-      label: `刚入门的${audience}`,
-      painPoint: `不知道${track}从哪开始，怕花冤枉钱`,
-      scenario: "刷到攻略就收藏，但迟迟不敢下手",
-      contentHook: `"新手别抄老手的作业"，给一份能直接照做的入门路径`,
+      label: `新手${audience}`,
+      painPoint: "怕踩坑花冤枉钱",
+      scenario: "搜入门攻略",
+      contentHook: "直接给可照抄的入门步骤",
     },
     {
-      label: `已经上手、想进阶的${audience}`,
-      painPoint: "卡在瓶颈期，网上信息太碎不成体系",
-      scenario: "愿意为效果付费，但需要被说服",
-      contentHook: `用前后对比和具体数据说话，证明「这一步才是关键」`,
+      label: `进阶${audience}`,
+      painPoint: "卡在瓶颈缺方法",
+      scenario: "对比方案找提效",
+      contentHook: "用前后对比和实测数据说话",
     },
     {
-      label: "观望犹豫型",
-      painPoint: product ? `纠结要不要买${product}，怕被割韭菜` : "怕踩雷，想先看真实评价",
-      scenario: "搜索关键词做功课，信任真实长文",
-      contentHook: `敢说缺点和「不适合谁」，用劝退建立信任`,
+      label: "观望决策型",
+      painPoint: product ? `犹豫要不要买${product}` : "担心被割韭菜",
+      scenario: "搜真实优缺点",
+      contentHook: "先讲缺点和劝退人群",
     },
   ];
 
@@ -138,80 +136,68 @@ export function generatePositioningPlan(input: PositioningInput): PositioningPla
       name: "干货教程",
       share: 40,
       goal: "教程",
-      purpose: "涨粉主力：解决具体问题，攒收藏和搜索流量",
-      exampleTopics: [
-        `${track}入门第一步，90%的人做错`,
-        `手把手：从零开始搞定${track}`,
-      ],
+      purpose: "涨粉主力，吃搜索和收藏",
+      exampleTopics: [`${track}新手少走弯路指南`, `从零搞定${track}核心步骤`],
     },
     {
-      name: "好物/产品种草",
+      name: "实测种草",
       share: 25,
       goal: "种草",
-      purpose: product ? `变现主线：围绕${product}做真实测评与场景演示` : "变现预演：真实测评积累选品口碑",
-      exampleTopics: [
-        product ? `${product}真实使用一个月，优缺点都说` : `${track}好物实测，这几点要注意`,
-        `同价位横评：到底哪款值得入`,
-      ],
+      purpose: product ? `围绕${product}做实测转化` : "积累选品与种草口碑",
+      exampleTopics: [product ? `${product}实测：优点与缺点` : `${track}好物真实横评`],
     },
     {
-      name: "避坑/观点",
+      name: "避坑观点",
       share: 20,
       goal: "避坑",
-      purpose: "立人设：敢说真话，制造评论区讨论",
-      exampleTopics: [
-        `${track}的智商税清单，别再交了`,
-        `劝退帖：这几类人真的不适合`,
-      ],
+      purpose: "立人设、拉评论互动",
+      exampleTopics: [`${track}别交这些智商税`],
     },
     {
-      name: "个人故事",
+      name: "个人经验",
       share: 15,
       goal: "经验分享",
-      purpose: "粘性：让粉丝记住「人」而不只是内容",
-      exampleTopics: [
-        `我做${track}这一年踩过的坑`,
-        `坚持30天的真实变化记录`,
-      ],
+      purpose: "强化个人记忆点与信任",
+      exampleTopics: [`做${track}以来踩过的坑`],
     },
   ];
 
   const differentiation = [
-    strength ? `核心差异：${strength}——每篇内容都要体现这一点` : "差异化建议：选定一个可复用的固定栏目（如每周实测），让人提起某个需求就想到你",
-    "表达差异：开头 3 秒直接给结论或反差，不用铺垫",
-    "视觉差异：封面统一模板 + 固定色调，主页九宫格即人设",
+    strength ? `突出「${strength}」优势，每篇落到具体细节` : "固定一个特色栏目（如每周实测）",
+    "前 3 秒直接给结论或反差",
+    "封面统一版式与色调",
   ];
 
   const growthPath: GrowthPhase[] = [
     {
-      phase: "第 1 个月 · 冷启动",
-      focus: "按内容支柱发满 16-20 篇，跑通选题→发布→复盘闭环",
-      weeklyOutput: "4-5 篇（2 教程 + 1 种草 + 1 避坑）",
-      milestone: "找到 1-2 篇小爆款（互动明显高于均值），确定主打方向",
+      phase: "第 1 月 · 冷启动",
+      focus: "发满 16 篇测出正反馈方向",
+      weeklyOutput: "4 篇（2 教程 + 1 种草 + 1 避坑）",
+      milestone: "跑出 1-2 篇小爆款",
     },
     {
-      phase: "第 2-3 个月 · 放大验证",
-      focus: "复刻爆款结构做成系列，强化账号标签",
-      weeklyOutput: "4-5 篇，其中 1 篇热点跟进",
-      milestone: "粉丝破千，出现稳定评论区互动",
+      phase: "第 2-3 月 · 放大",
+      focus: "复刻爆款结构成系列",
+      weeklyOutput: "4 篇（含 1 篇热点跟进）",
+      milestone: "粉丝破千、评论稳定互动",
     },
     {
-      phase: "第 4-6 个月 · 变现启动",
-      focus: product ? `围绕${product}做转化型内容，接洽同赛道合作` : "开启带货/接广变现，保持干货比例不下降",
-      weeklyOutput: "3-4 篇精品 + 1 篇互动型",
-      milestone: "形成稳定变现路径，粉丝结构匹配目标人群",
+      phase: "第 4-6 月 · 变现",
+      focus: product ? `承接${product}转化` : "开启带货或接广合作",
+      weeklyOutput: "3 篇精品 + 1 篇互动",
+      milestone: "跑通稳定变现闭环",
     },
   ];
 
   const risks = [
-    "定位漂移：连续 3 篇偏离主赛道时，及时拉回内容支柱",
-    "数据误导：单篇爆不代表方向对，看 10 篇均值再下结论",
-    "合规风险：功效、绝对化用语是限流重灾区，发布前跑敏感词检查",
+    "少跨赛道乱发，避免标签稀释",
+    "看 10 篇均值，不被单篇数据带偏",
+    "发布前跑违禁词检查",
   ];
 
   return {
     statement,
-    positioningFormula: `我是（${base.name}）+ 为（${audience}）+ 提供（${track}${product ? `·${product}` : ""}）+ 差异点（${strength || "亲测说缺点"}）`,
+    positioningFormula: `${base.name} × ${audience} × ${track}${product ? `(${product})` : ""}`,
     persona,
     segments,
     pillars,

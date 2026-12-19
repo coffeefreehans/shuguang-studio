@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, PenLine, Save, Sparkles } from "lucide-react";
+import { Copy, PenLine, Search, Save, Sparkles } from "lucide-react";
 import { getActiveProfile, useStore } from "../../store/store";
+import { useCreditConfirm } from "../CreditConfirmModal";
 import { uid } from "../../domain/generator";
 import { hasCapability } from "../../domain/entitlements";
 import { checkCompliance, type ComplianceIssue } from "../../domain/compliance";
@@ -10,7 +11,7 @@ import { BUILTIN_CASES, getCaseCategory, type CaseTemplate } from "../../domain/
 import type { WriterResult } from "../../domain/xhs/registry";
 import { apiGenerateBatch } from "../../api/client";
 import { getProvider } from "../../providers";
-import { RunError, useToolRun, type PanelEnv } from "./shared";
+import { NoteSeoOptimizer, RunError, useToolRun, type PanelEnv } from "./shared";
 import { StepHint } from "../StepHint";
 
 export function WriterPanel({ env, official, model }: {
@@ -19,6 +20,7 @@ export function WriterPanel({ env, official, model }: {
   model: string;
   }) {
   const { state, dispatch } = useStore();
+  const confirmCredits = useCreditConfirm();
   const profile = getActiveProfile(state);
   const allCases: CaseTemplate[] = [...BUILTIN_CASES, ...state.cases];
 
@@ -38,18 +40,25 @@ export function WriterPanel({ env, official, model }: {
 
   // 编辑态（生成后可改）
   const [titleIndex, setTitleIndex] = useState(0);
+  const [titleEdit, setTitleEdit] = useState("");
   const [body, setBody] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [coverText, setCoverText] = useState("");
   const [commentGuide, setCommentGuide] = useState("");
+  const [showAiSeo, setShowAiSeo] = useState(false);
+  const [showManualSeo, setShowManualSeo] = useState(false);
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchError, setBatchError] = useState("");
 
   useEffect(() => {
     if (!result) return;
     setTitleIndex(0);
+    setTitleEdit(result.titleOptions[0] ?? result.selectedTitle);
     setBody(result.bodyText);
+    setTags(result.tags);
     setCoverText(result.coverText);
     setCommentGuide(result.commentGuide);
+    setShowAiSeo(false);
   }, [result]);
 
   const selectedCase = allCases.find((c) => c.id === caseId) ?? null;
@@ -74,9 +83,10 @@ export function WriterPanel({ env, official, model }: {
 
   /** 撰写方式：ai = AI 生成；manual = 手动撰写（不用 AI） */
   const [writerMode, setWriterMode] = useState<"ai" | "manual">("ai");
-  const [manualTitle, setManualTitle] = useState("");
+  const [manualTitle, setManualTitle] = useState((env.preset?.titleHint as string) || (env.preset?.topic as string) || "");
   const [manualBody, setManualBody] = useState("");
   const [manualTags, setManualTags] = useState("");
+  const [manualCommentGuide, setManualCommentGuide] = useState("");
 
   function saveManual() {
     if (!manualTitle.trim() || !manualBody.trim()) {
@@ -91,10 +101,10 @@ export function WriterPanel({ env, official, model }: {
       topicTitle: manualTitle.trim(),
       selectedTitle: manualTitle.trim(),
       bodyText: manualBody,
-      tags: manualTags.split(/[,，]/).map((x) => x.trim()).filter(Boolean).slice(0, 10),
+      tags: manualTags.split(/[,，]/).map((x) => x.replace(/^#/, "").trim()).filter(Boolean).slice(0, 10),
       labels: ["手动创作"],
       coverText: "",
-      commentGuide: "",
+      commentGuide: manualCommentGuide.trim(),
       status: "draft",
       accountId: state.activeProfileId,
       createdAt: now,
@@ -104,20 +114,22 @@ export function WriterPanel({ env, official, model }: {
     setManualTitle("");
     setManualBody("");
     setManualTags("");
+    setManualCommentGuide("");
+    setShowManualSeo(false);
     env.notify("已保存到内容库（草稿），可继续做封面、排版与发布");
   }
 
     /** 确保当前笔记已入库；再次保存为更新（幂等），返回保存后的记录。 */
   function ensureSaved() {
     if (!result) return null;
-    const title = result.titleOptions[titleIndex] ?? result.selectedTitle;
+    const title = titleEdit.trim() || result.titleOptions[titleIndex] || result.selectedTitle;
     const base = savedId ? state.notes.find((n) => n.id === savedId) : undefined;
     const note: Note = base
       ? {
           ...base,
           selectedTitle: title,
           bodyText: body,
-          tags: result.tags,
+          tags,
           coverText,
           commentGuide,
           updatedAt: Date.now(),
@@ -129,7 +141,7 @@ export function WriterPanel({ env, official, model }: {
       topicTitle: topic || result.topic,
       selectedTitle: title,
       bodyText: body,
-      tags: result.tags,
+      tags,
       coverText,
       commentGuide,
       status: "draft",
@@ -160,6 +172,13 @@ function handleSave() {
     if (!hasCapability(state.plan, "content.batch")) {
       env.onUpgrade();
       return;
+    }
+    if (official) {
+      const ok = await confirmCredits({
+        featureId: "writer_batch",
+        onUpgrade: env.onUpgrade,
+      });
+      if (!ok) return;
     }
     setBatchError("");
     setBatchLoading(true);
@@ -311,11 +330,11 @@ function handleSave() {
           </div>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "写作中…" : `生成笔记 (${official ? "20 积分" : "免扣积分"})`}
+            {loading ? "写作中…" : "生成笔记"}
           </button>
           <button className="btn" onClick={handleBatch} disabled={batchLoading || loading}>
             <PenLine size={16} aria-hidden />
-            {batchLoading ? "批量生成中…" : `批量生成一周内容 (${official ? "120 积分" : "免扣积分"})`}
+            {batchLoading ? "批量生成中…" : "批量生成一周内容"}
           </button>
         </div>
         <RunError error={error} />
@@ -327,7 +346,7 @@ function handleSave() {
 
         {writerMode === "manual" && (
           <>
-            <div className="field">
+            <div className="field mt8">
               <label htmlFor="wr-m-title">标题（≤30 字）</label>
               <input
                 id="wr-m-title"
@@ -369,12 +388,62 @@ function handleSave() {
                 />
               </div>
             </div>
-            <div className="row wrap mt12">
+            <div className="field">
+              <label htmlFor="wr-m-comment">首评引导（可选）</label>
+              <input
+                id="wr-m-comment"
+                className="input"
+                value={manualCommentGuide}
+                onChange={(e) => setManualCommentGuide(e.target.value)}
+                placeholder="发完后自己在评论区带入的截流词或互动引导"
+              />
+            </div>
+            <div className="row wrap mt12" style={{ gap: 8 }}>
               <button className="btn btn-primary" onClick={saveManual}>
                 <Save size={16} aria-hidden />
                 保存到内容库（草稿）
               </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (!manualTitle.trim() && !manualBody.trim()) {
+                    env.notify("先写好标题或正文，再来做搜索埋词检查");
+                    return;
+                  }
+                  setShowManualSeo((v) => !v);
+                }}
+              >
+                <Search size={15} aria-hidden />
+                {showManualSeo ? "收起搜索埋词检查" : "写完了？检查搜索埋词"}
+              </button>
             </div>
+            {showManualSeo && (
+              <div className="mt16" style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+                <NoteSeoOptimizer
+                  value={{
+                    title: manualTitle,
+                    body: manualBody,
+                    tags: manualTags.split(/[,，]/).map((x) => x.replace(/^#/, "").trim()).filter(Boolean),
+                    commentGuide: manualCommentGuide,
+                  }}
+                  goal={goal}
+                  track={profile.contentTrack}
+                  audience={profile.targetAudience}
+                  product={profile.productName}
+                  onChange={(next) => {
+                    setManualTitle(next.title);
+                    setManualBody(next.body);
+                    setManualTags(next.tags.join(", "));
+                    setManualCommentGuide(next.commentGuide);
+                  }}
+                  notify={env.notify}
+                  official={official}
+                  model={model}
+                  onUpgrade={env.onUpgrade}
+                />
+              </div>
+            )}
             <p className="muted mt8" style={{ fontSize: 12 }}>
               保存后到内容库继续做封面、排版与发布。
             </p>
@@ -419,21 +488,37 @@ function handleSave() {
             </div>
 
             <div className="field mt12">
-              <label>标题（{result.titleOptions.length} 选 1）</label>
+              <label>标题（点选备选或直接修改）</label>
               <div className="pill-group">
                 {result.titleOptions.map((t, i) => (
-                  <button key={t} className={`pill ${titleIndex === i ? "active" : ""}`} onClick={() => setTitleIndex(i)}>
+                  <button
+                    key={t}
+                    className={`pill ${titleIndex === i ? "active" : ""}`}
+                    onClick={() => {
+                      setTitleIndex(i);
+                      setTitleEdit(t);
+                    }}
+                  >
                     {t}
                   </button>
                 ))}
               </div>
+              <input
+                className="input mt8"
+                value={titleEdit}
+                onChange={(e) => {
+                  setTitleEdit(e.target.value);
+                  setTitleIndex(-1);
+                }}
+                placeholder="直接编辑最终标题"
+              />
             </div>
 
             <div className="field">
               <label htmlFor="wr-body">正文</label>
               <textarea id="wr-body" className="textarea" rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
               <div className="row wrap">
-                {result.tags.map((t) => <span key={t} className="badge">#{t}</span>)}
+                {tags.map((t) => <span key={t} className="badge">#{t}</span>)}
               </div>
             </div>
 
@@ -476,13 +561,45 @@ function handleSave() {
                 <Copy size={16} aria-hidden />
                 复制正文
               </button>
-              <button className="btn" onClick={() => { const n = ensureSaved(); env.onOpenTool("cover", { noteId: n?.id, title: result.selectedTitle, goal, coverText }); }}>
+              <button type="button" className="btn" onClick={() => setShowAiSeo((v) => !v)}>
+                <Search size={15} aria-hidden />
+                {showAiSeo ? "收起搜索埋词" : "写完了？检查搜索埋词"}
+              </button>
+              <button className="btn" onClick={() => { const n = ensureSaved(); env.onOpenTool("cover", { noteId: n?.id, title: titleEdit || result.selectedTitle, goal, coverText }); }}>
                 下一步：封面制作
               </button>
-              <button className="btn" onClick={() => { const n = ensureSaved(); env.onOpenTool("layout", { noteId: n?.id, title: result.selectedTitle, goal, bodyText: body, tags: result.tags }); }}>
+              <button className="btn" onClick={() => { const n = ensureSaved(); env.onOpenTool("layout", { noteId: n?.id, title: titleEdit || result.selectedTitle, goal, bodyText: body, tags }); }}>
                 下一步：图文排版
               </button>
             </div>
+
+            {showAiSeo && (
+              <div className="mt16" style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+                <NoteSeoOptimizer
+                  value={{
+                    title: titleEdit || result.selectedTitle,
+                    body,
+                    tags,
+                    commentGuide,
+                  }}
+                  goal={goal}
+                  track={profile.contentTrack}
+                  audience={profile.targetAudience}
+                  product={profile.productName}
+                  onChange={(next) => {
+                    setTitleEdit(next.title);
+                    setTitleIndex(-1);
+                    setBody(next.body);
+                    setTags(next.tags);
+                    setCommentGuide(next.commentGuide);
+                  }}
+                  notify={env.notify}
+                  official={official}
+                  model={model}
+                  onUpgrade={env.onUpgrade}
+                />
+              </div>
+            )}
           </div>
         </>
       )}

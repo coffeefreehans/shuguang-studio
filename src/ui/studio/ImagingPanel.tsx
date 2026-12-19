@@ -63,11 +63,11 @@ export function ImagingPanel({ env, official, model }: {
         <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Sparkles size={16} aria-hidden />
-            {loading ? "生成中…" : `生成配图方案 (${official ? "15 积分" : "免扣积分"})`}
+            {loading ? "生成中…" : "生成配图方案"}
           </button>
-          <span className="muted" style={{ fontSize: 12.5 }}>
-            {official ? "单次扣除 15 积分" : "自建 Key 直连"}
-          </span>
+          {!official && (
+            <span className="muted" style={{ fontSize: 12.5 }}>自建 Key 直连</span>
+          )}
         </div>
         <RunError error={error} />
       </div>

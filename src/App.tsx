@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { apiEnabled, apiMe, apiStripeVerify } from "./api/client";
+import { apiEnabled, apiLogout, apiMe, apiStripeCheckout, apiStripeVerify } from "./api/client";
 import { useStore } from "./store/store";
 import { Layout } from "./ui/Layout";
 import type { Page } from "./ui/ui";
-import type { BillingPeriod } from "./domain/billing";
+import { getPeriod, type BillingPeriod } from "./domain/billing";
 import { UpgradeModal } from "./ui/UpgradeModal";
+import { CreditConfirmProvider } from "./ui/CreditConfirmModal";
 import { LoginView } from "./ui/LoginView";
 import { PortalHome } from "./ui/portal/PortalHome";
 import { Dashboard } from "./ui/Dashboard";
@@ -34,7 +35,8 @@ export function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [reviewSubTab, setReviewSubTab] = useState<string>("overview");
   const [showUpgrade, setShowUpgrade] = useState(false);
-  const [upgradePeriod, setUpgradePeriod] = useState<BillingPeriod | undefined>(undefined);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [pendingCheckoutPeriod, setPendingCheckoutPeriod] = useState<BillingPeriod | null>(null);
   const [toast, setToast] = useState("");
   const [generatePreset, setGeneratePreset] = useState<StudioPreset | null>(null);
   const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
@@ -75,11 +77,86 @@ export function App() {
     };
   }, [showUpgrade, showLoginModal, viewMode, page]);
 
-  // 云端模式：登录后从服务端同步套餐与额度
+  const notify = (msg: string) => setToast(msg);
+
+  // 云端模式 + Stripe 回跳：统一串行校验，避免 apiMe 与 apiStripeVerify 并发覆盖 Pro 状态
   useEffect(() => {
-    if (!apiEnabled || !state.auth) return;
-    apiMe(state.auth.token)
-      .then(({ user }) => {
+    const params = new URLSearchParams(window.location.search);
+    const isStripeSuccess = params.get("stripe_success") === "1";
+    const isStripeCancel = params.get("stripe_cancel") === "1";
+    const urlSessionId = params.get("session_id") ?? "";
+
+    if (isStripeSuccess || isStripeCancel) {
+      params.delete("stripe_success");
+      params.delete("stripe_cancel");
+      params.delete("session_id");
+      const clean = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${clean ? `?${clean}` : ""}`);
+      if (isStripeSuccess && urlSessionId) {
+        try {
+          sessionStorage.setItem("pending_stripe_session_id", urlSessionId);
+        } catch {}
+      } else if (isStripeCancel) {
+        notify("已取消支付，如需升级可随时再次开通");
+      }
+    }
+
+    let pendingSession = "";
+    try {
+      pendingSession = sessionStorage.getItem("pending_stripe_session_id") ?? "";
+    } catch {}
+
+    const token = state.auth?.token;
+    if (!apiEnabled || !token) {
+      if (isStripeSuccess && urlSessionId) {
+        notify("支付已完成，请登录账号后自动核验并开通 Pro");
+      }
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      if (pendingSession) {
+        try {
+          const res = await apiStripeVerify(token, pendingSession);
+          try {
+            sessionStorage.removeItem("pending_stripe_session_id");
+          } catch {}
+          if (cancelled) return;
+          if (res.user) {
+            dispatch({ type: "setPlan", plan: res.user.plan });
+            dispatch({
+              type: "setGenerate",
+              count: res.user.generateCount,
+              quotaOverride: res.user.quotaOverride ?? null,
+            });
+            dispatch({
+              type: "setUserMeta",
+              models: res.user.models,
+              defaultModel: res.user.defaultModel,
+              canChooseModel: res.user.canChooseModel,
+              quotaOverride: res.user.quotaOverride ?? null,
+            });
+            notify(res.message || "Stripe 支付成功，订阅已开通！");
+            return;
+          }
+        } catch (e) {
+          const status = (e as { status?: number } | null)?.status;
+          // 非 401/502 类确定性失败移除待核验缓存，避免反复报错
+          if (status && status >= 400 && status < 500 && status !== 401) {
+            try {
+              sessionStorage.removeItem("pending_stripe_session_id");
+            } catch {}
+          }
+          if (!cancelled) {
+            notify(e instanceof Error ? e.message : "支付验证失败，请联系管理员");
+          }
+        }
+      }
+
+      try {
+        const { user } = await apiMe(token);
+        if (cancelled) return;
         dispatch({ type: "setPlan", plan: user.plan });
         dispatch({
           type: "setGenerate",
@@ -93,45 +170,17 @@ export function App() {
           canChooseModel: user.canChooseModel,
           quotaOverride: user.quotaOverride ?? null,
         });
-      })
-      .catch(() => {
-        dispatch({ type: "setAuth", auth: null });
-      });
-  }, [apiEnabled, state.auth?.token]);
-
-  const notify = (msg: string) => setToast(msg);
-
-  // Stripe 支付回跳：?stripe_success=1&session_id=… → 服务端验会话并激活订阅
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("stripe_success") !== "1") return;
-    const sessionId = params.get("session_id") ?? "";
-    params.delete("stripe_success");
-    params.delete("session_id");
-    const clean = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${clean ? `?${clean}` : ""}`);
-    if (!sessionId || !state.auth?.token) {
-      notify("支付已完成，请登录后查看订阅状态");
-      return;
-    }
-    apiStripeVerify(state.auth.token, sessionId)
-      .then((res) => {
-        if (res.user) {
-          dispatch({ type: "setPlan", plan: res.user.plan });
-          dispatch({
-            type: "setGenerate",
-            count: res.user.generateCount,
-            quotaOverride: res.user.quotaOverride ?? null,
-          });
+      } catch {
+        if (!cancelled) {
+          dispatch({ type: "setAuth", auth: null });
         }
-        notify(res.message || "支付成功，订阅已开通！");
-      })
-      .catch((e) => {
-        notify(e instanceof Error ? e.message : "支付验证失败，请联系管理员");
-      });
-    // 仅挂载时执行一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiEnabled, state.auth?.token]);
 
   function handleEnterConsole(targetPage?: Page) {
     if (!state.auth && apiEnabled) {
@@ -146,12 +195,42 @@ export function App() {
   }
 
   function handleOpenLogin() {
+    setPendingCheckoutPeriod(null);
     setLoginNotice("");
     setShowLoginModal(true);
   }
 
+  async function startCheckout(period: BillingPeriod = "quarterly", tokenOverride?: string) {
+    const token = tokenOverride ?? state.auth?.token;
+    if (!apiEnabled || !token) {
+      const label = getPeriod(period).label;
+      setPendingCheckoutPeriod(period);
+      setLoginNotice(`请先登录账号，登录后将自动前往 Pro（${label}）收银台`);
+      setShowLoginModal(true);
+      return;
+    }
+    if (checkoutLoading) return;
+    setCheckoutLoading(true);
+    try {
+      const res = await apiStripeCheckout(token, {
+        plan: "pro",
+        period,
+      });
+      window.location.href = res.url;
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "发起支付失败，请稍后重试");
+      setCheckoutLoading(false);
+    }
+  }
+
   function handleLogout() {
+    const token = state.auth?.token;
+    if (token) {
+      void apiLogout(token).catch(() => {});
+    }
     dispatch({ type: "setAuth", auth: null });
+    dispatch({ type: "setPlan", plan: "free" });
+    dispatch({ type: "setGenerate", count: 0, quotaOverride: null });
     notify("已退出登录");
   }
 
@@ -172,12 +251,12 @@ export function App() {
         <PortalHome
           userEmail={state.auth?.email}
           userPlan={state.plan}
+          upgrading={checkoutLoading}
           onEnterConsole={handleEnterConsole}
           onOpenLogin={handleOpenLogin}
           onLogout={handleLogout}
           onUpgrade={(period) => {
-            setUpgradePeriod(period);
-            setShowUpgrade(true);
+            void startCheckout(period ?? "quarterly");
           }}
           onQuickExplore={handleQuickExplore}
         />
@@ -186,25 +265,20 @@ export function App() {
           <LoginView
             isModal={true}
             initialNotice={loginNotice}
-            onClose={() => setShowLoginModal(false)}
-            onSuccess={() => {
-              setShowLoginModal(false);
-              notify("登录成功！您可继续浏览官网或点击右上角「控制台」进入工作台");
-            }}
-          />
-        )}
-
-        {showUpgrade && (
-          <UpgradeModal
-            current={state.plan}
-            initialPeriod={upgradePeriod}
-            onRequestLogin={() => {
-              setShowUpgrade(false);
-              setShowLoginModal(true);
-            }}
             onClose={() => {
-              setShowUpgrade(false);
-              setUpgradePeriod(undefined);
+              setPendingCheckoutPeriod(null);
+              setShowLoginModal(false);
+            }}
+            onSuccess={(token) => {
+              setShowLoginModal(false);
+              if (pendingCheckoutPeriod) {
+                const nextPeriod = pendingCheckoutPeriod;
+                setPendingCheckoutPeriod(null);
+                notify("登录成功，正在为您跳转安全收银台…");
+                void startCheckout(nextPeriod, token);
+                return;
+              }
+              notify("登录成功！您可继续浏览官网或点击右上角「控制台」进入工作台");
             }}
           />
         )}
@@ -219,10 +293,14 @@ export function App() {
   }
 
   return (
-    <>
+    <CreditConfirmProvider onUpgrade={() => setShowUpgrade(true)}>
       <Layout
         page={page}
         onNavigate={setPage}
+        onOpenStudioTool={(toolId) => {
+          setGeneratePreset(toolId ? { tool: toolId } : {});
+          setPage("generate");
+        }}
         subTab={page === "review" ? reviewSubTab : undefined}
         onNavigateSubTab={(p, sub) => {
           setPage(p);
@@ -360,6 +438,6 @@ export function App() {
           {toast}
         </div>
       )}
-    </>
+    </CreditConfirmProvider>
   );
 }

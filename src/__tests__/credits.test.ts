@@ -5,15 +5,21 @@ import { getFeatureCreditAmount } from "../domain/credits";
 
 describe("credits calculation and billing", () => {
   it("enforces value-based integer pricing for features", () => {
-    expect(getFeatureCreditAmount("writer")).toBe(20);
     expect(getFeatureCreditAmount("titles")).toBe(5);
-    expect(getFeatureCreditAmount("hotspot")).toBe(10);
-    expect(getFeatureCreditAmount("keywords")).toBe(10);
-    expect(getFeatureCreditAmount("positioning")).toBe(50);
-    expect(getFeatureCreditAmount("writer_batch")).toBe(120);
+    expect(getFeatureCreditAmount("hotspot")).toBe(5);
+    expect(getFeatureCreditAmount("topics")).toBe(5);
+    expect(getFeatureCreditAmount("keywords")).toBe(5);
+    expect(getFeatureCreditAmount("case_extract")).toBe(5);
+    expect(getFeatureCreditAmount("cover")).toBe(5);
+    expect(getFeatureCreditAmount("positioning")).toBe(10);
+    expect(getFeatureCreditAmount("layout")).toBe(10);
+    expect(getFeatureCreditAmount("imaging")).toBe(10);
+    expect(getFeatureCreditAmount("writer")).toBe(15);
+    expect(getFeatureCreditAmount("writer_batch")).toBe(90);
     expect(getFeatureCreditAmount("buddy")).toBe(0);
     expect(getFeatureCreditAmount("audit")).toBe(0);
     expect(getFeatureCreditAmount("analytics")).toBe(0);
+    expect(getFeatureCreditAmount("render")).toBe(0);
   });
   it("calculates credits based on DeepSeek official pricing and 4x profit margin", () => {
     // 假设 1,000,000 miss tokens -> 2.00 元 * 400 = 800 积分

@@ -44,10 +44,22 @@ interface Stats {
   paidUsers: number;
   orders: number;
   revenue: number;
+  revenueUsd?: number;
+  revenueCny?: number;
 }
 
-function fmtMoney(cents: number): string {
-  return `¥${(cents / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function fmtRevenue(s: Stats | null): string {
+  if (!s) return "—";
+  const usd = s.revenueUsd ?? 0;
+  const cny = s.revenueCny ?? 0;
+  const parts: string[] = [];
+  if (usd > 0 || cny === 0) {
+    parts.push(`$${(usd / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  }
+  if (cny > 0) {
+    parts.push(`¥${(cny / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  }
+  return parts.join(" + ");
 }
 
 function fmtDate(ts: number | null): string {
@@ -267,7 +279,7 @@ export function AdminApp() {
             <StatCard label="注册用户" value={stats?.users ?? "—"} />
             <StatCard label="付费用户" value={stats?.paidUsers ?? "—"} />
             <StatCard label="订单数" value={stats?.orders ?? "—"} />
-            <StatCard label="累计收入" value={stats ? fmtMoney(stats.revenue) : "—"} />
+            <StatCard label="累计收入" value={fmtRevenue(stats)} />
           </div>
         </section>
 

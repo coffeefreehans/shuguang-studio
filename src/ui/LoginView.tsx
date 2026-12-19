@@ -19,7 +19,7 @@ const HIGHLIGHTS = [
 export interface LoginViewProps {
   isModal?: boolean;
   onClose?: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (token?: string) => void;
   initialNotice?: string;
 }
 
@@ -86,7 +86,7 @@ export function LoginView({ isModal = false, onClose, onSuccess, initialNotice =
       canChooseModel: user.canChooseModel,
       quotaOverride: user.quotaOverride ?? null,
     });
-    onSuccess?.();
+    onSuccess?.(token);
   }
 
   async function submit() {

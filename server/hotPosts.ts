@@ -17,6 +17,11 @@ import {
   XHS_CATEGORIES,
 } from "./xiaohongshu";
 import { collectVisitorRanking } from "./visitorCollector";
+import type { ContentGoal } from "../src/domain/types";
+import type {
+  InspirationSampleNote,
+  InspirationTopic,
+} from "../src/domain/inspiration";
 
 /** 排行榜支持的统计周期。 */
 export type RankingPeriod = "total" | "day" | "week";
@@ -287,5 +292,139 @@ export function startHotPostScheduler(): () => void {
   return () => {
     clearTimeout(initialTimer);
     clearInterval(intervalTimer);
+  };
+}
+
+function formatHotCount(n: number): string {
+  if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(1)}亿`;
+  if (n >= 10_000) return `${(n / 10_000).toFixed(1)}万`;
+  return n.toLocaleString("zh-CN");
+}
+
+function inferHotGoal(text: string): ContentGoal {
+  if (/清单|盘点|合集|必买|好物/.test(text)) return "清单";
+  if (/测评|对比|实测|红黑榜|值不值/.test(text)) return "测评";
+  if (/避坑|劝退|踩雷|千万别|后悔/.test(text)) return "避坑";
+  if (/教程|攻略|指南|手把手|怎么|步骤|参数/.test(text)) return "教程";
+  if (/种草|分享|安利|爱用|穿搭|OOTD/i.test(text)) return "种草";
+  return "经验分享";
+}
+
+function extractThemeTag(titles: string[], categoryLabel: string, partIndex: number): string {
+  for (const t of titles) {
+    const hashMatch = t.match(/#([^\s#[\]！!？?，,。]{2,14})/);
+    if (hashMatch) return hashMatch[1];
+  }
+  const first = titles[0] ?? "";
+  const cleaned = first
+    .replace(/[｜|—–].*$/, "")
+    .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
+    .replace(/[！!。？?～~「」『』【】\[\]()（）"'“”‘’]/g, " ")
+    .trim()
+    .split(/\s+/)[0] ?? "";
+  if (cleaned.length >= 2) {
+    return cleaned.length > 12 ? cleaned.slice(0, 12) : cleaned;
+  }
+  return partIndex === 0 ? `${categoryLabel}热议选题` : `${categoryLabel}潜力趋势`;
+}
+
+/** 将已采集的真实热榜笔记按赛道聚合成「笔记灵感」主题（免用户扫码）。 */
+export function buildInspirationsFromHotPosts(rows: HotPostRow[]): InspirationTopic[] {
+  if (rows.length === 0) return [];
+  const byCategory = new Map<string, HotPostRow[]>();
+  for (const row of rows) {
+    const list = byCategory.get(row.category) ?? [];
+    list.push(row);
+    byCategory.set(row.category, list);
+  }
+
+  const sortedCategories = [...byCategory.entries()]
+    .map(([category, posts]) => ({
+      category,
+      label: categoryLabelMap.get(category) || category,
+      posts: [...posts].sort((a, b) => b.heatScore - a.heatScore || b.likeCount - a.likeCount),
+    }))
+    .sort((a, b) => (b.posts[0]?.heatScore ?? 0) - (a.posts[0]?.heatScore ?? 0));
+
+  const items: InspirationTopic[] = [];
+  for (const group of sortedCategories) {
+    const slices: HotPostRow[][] = [];
+    if (group.posts.length >= 6) {
+      slices.push(group.posts.slice(0, 4), group.posts.slice(4, 8));
+    } else {
+      slices.push(group.posts.slice(0, 4));
+    }
+
+    slices.forEach((slice, idx) => {
+      if (slice.length === 0) return;
+      const top = slice[0];
+      const titleCandidates = Array.from(
+        new Set(slice.map((p) => p.title.trim()).filter(Boolean)),
+      );
+      if (titleCandidates.length === 0) return;
+
+      const themeTag = extractThemeTag(titleCandidates, group.label, idx);
+      const officialTag = `#${themeTag}`;
+      const sampleNotes: InspirationSampleNote[] = slice.map((p) => ({
+        noteId: p.noteId,
+        title: p.title,
+        likes: p.likeCount,
+        noteType: p.noteType,
+        coverUrl: p.coverUrl || undefined,
+        sourceUrl: p.sourceUrl,
+      }));
+
+      const heatIndex = Math.min(
+        99,
+        Math.max(78, Math.round(74 + Math.log10(Math.max(10, top.heatScore)) * 4.5)),
+      );
+      const metricBits = [
+        top.likeCount > 0 ? `最高 ${formatHotCount(top.likeCount)} 赞` : "",
+        top.favoriteCount > 0 ? `${formatHotCount(top.favoriteCount)} 藏` : "",
+      ].filter(Boolean);
+      const buff = metricBits.length > 0
+        ? `🔥 全站热榜实时聚合 · ${metricBits.join(" · ")}`
+        : `🔥 小红书「${group.label}」频道实时高互动趋势`;
+
+      const extraTags: string[] = [];
+      for (const title of titleCandidates) {
+        for (const m of title.matchAll(/#([^\s#[\]！!？?，,。]{2,14})/g)) {
+          extraTags.push(`#${m[1]}`);
+        }
+      }
+
+      items.push({
+        id: `hot-${group.category}-${idx}`,
+        category: group.label,
+        officialTag,
+        buff,
+        heatIndex,
+        titleCandidates,
+        angle: `借鉴「${group.label}」高赞爆款切入方式（如：${top.title.slice(0, 28)}），替换成你的产品或真实经历。`,
+        whyHot: `来自小红书「${group.label}」真实热榜监测（聚合 ${slice.length} 篇高互动样本，最高热度分 ${Math.round(top.heatScore)}），当前公域自然流量表现突出。`,
+        recommendedTags: Array.from(
+          new Set([officialTag, `#${group.label}`, ...extraTags]),
+        ).slice(0, 5),
+        goal: inferHotGoal(titleCandidates.join(" ")),
+        sourceKind: "hotposts",
+        sourceUrl: top.sourceUrl,
+        sampleNotes,
+      });
+    });
+  }
+
+  return items;
+}
+
+/** 读取基于当前已采集热榜自动生成的「笔记灵感」主题。 */
+export function getHotPostInspirations(): {
+  items: InspirationTopic[];
+  updatedAt: number | null;
+} {
+  const rows = listHotPosts();
+  const latestSuccess = latestSuccessfulCollectionRun();
+  return {
+    items: buildInspirationsFromHotPosts(rows),
+    updatedAt: latestSuccess?.finishedAt || null,
   };
 }

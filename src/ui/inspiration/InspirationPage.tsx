@@ -1,167 +1,426 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  ChevronRight,
+  ExternalLink,
+  Flame,
   Hash,
+  Heart,
+  LoaderCircle,
+  QrCode,
+  RefreshCw,
   Search,
   Sparkles,
-  TrendingUp,
+  X,
   Zap,
 } from "lucide-react";
-import type { ContentGoal } from "../../domain/types";
+import {
+  apiGetInspirations,
+  apiMyNotesQr,
+  apiMyNotesStatus,
+  apiRefreshHotInspirations,
+  apiSyncInspirations,
+} from "../../api/client";
+import {
+  BUILTIN_INSPIRATIONS,
+  type InspirationTopic,
+} from "../../domain/inspiration";
+import { useStore } from "../../store/store";
 
-export interface InspirationTopic {
-  id: string;
-  category: string;
-  officialTag: string;
-  buff: string;
-  heatIndex: number; // 1~100
-  titleCandidates: string[];
-  angle: string;
-  whyHot: string;
-  recommendedTags: string[];
-  goal: ContentGoal;
-}
-
-const INSPIRATION_DATA: InspirationTopic[] = [
-  {
-    id: "insp-1",
-    category: "自媒体搞钱",
-    officialTag: "#搞钱女孩的日常",
-    buff: "🔥 平台官方推流 +30% 初始流量池",
-    heatIndex: 98,
-    titleCandidates: [
-      "普通人做小红书第30天，我终于搞明白了CES推荐算法！",
-      "月薪5k到副业破万：这3个极简自媒体SOP建议焊死在脑子里",
-      "劝退所有盲目起号的姐妹！先看清这4个致命误区再发笔记",
-    ],
-    angle: "以「真实成长时间线 + 踩坑避坑血泪史」为核心，用口语化痛点打破高冷感。",
-    whyHot: "平台当前重点扶持真实个人 IP 与轻量搞钱实操经验，完读率与收藏率通常大幅领先大盘。",
-    recommendedTags: ["#自媒体运营", "#副业搞钱", "#小红书运营干货", "#新手博主"],
-    goal: "经验分享",
-  },
-  {
-    id: "insp-2",
-    category: "穿搭时尚",
-    officialTag: "#秋日穿搭灵感",
-    buff: "🍂 官方穿搭秋季大促专项曝光扶持",
-    heatIndex: 95,
-    titleCandidates: [
-      "微胖梨形身材请进！这套秋日胶囊衣橱谁穿谁显瘦5斤",
-      "不费力的松弛感穿搭：优衣库+基础款穿出一万块高级感",
-      "秋天千万别乱买外套！看懂这3个版型公式少花冤枉钱",
-    ],
-    angle: "聚焦「低门槛、高实操、身材痛点包容度」，突出省钱与高级质感兼具。",
-    whyHot: "换季期全网搜索量暴涨 320%，平台搜索公域流量权重极高，长尾搜索流量稳定。",
-    recommendedTags: ["#秋季穿搭", "#梨形身材穿搭", "#胶囊衣橱", "#OOTD"],
-    goal: "种草",
-  },
-  {
-    id: "insp-3",
-    category: "美妆护肤",
-    officialTag: "#换季护肤不踩雷",
-    buff: "💧 美妆赛道精选话题倾斜推流",
-    heatIndex: 92,
-    titleCandidates: [
-      "烂脸期自救指南：停用一切猛药后，我的屏障居然被这招修好了",
-      "换季干痒爆皮？皮肤科医生教我的「精简三步法」照着抄",
-      "平价护肤天花板！百元以内成分党真正回购空管的宝藏",
-    ],
-    angle: "主打「精简修护、成分科普、避免焦虑」，切勿使用任何医疗功效绝对化词汇。",
-    whyHot: "换季敏感期读者刚需痛点强烈，评论区互动互助氛围极其活跃，易触发二次裂变。",
-    recommendedTags: ["#敏感肌护肤", "#精简护肤", "#换季护肤", "#空瓶记"],
-    goal: "教程",
-  },
-  {
-    id: "insp-4",
-    category: "职场成长",
-    officialTag: "#打工人自救指南",
-    buff: "💼 职场青年话题榜 Top3 推荐",
-    heatIndex: 89,
-    titleCandidates: [
-      "从职场老好人到课题分离：这套边界感沟通话术救了我的精神内耗",
-      "汇报工作总被领导打断？麦肯锡金字塔原理一分钟落地模板",
-      "工作5年才悟透的职场潜规则：拼体力是最蠢的晋升方式",
-    ],
-    angle: "以「情绪共鸣 + 即学即用工具包」切入，直击职场内耗与沟通卡点。",
-    whyHot: "工作日午间 12:00 与晚间 21:00 完读率与分享率极高，朋友圈私域转发占比亮眼。",
-    recommendedTags: ["#职场成长", "#打工人日常", "#情商沟通", "#汇报技巧"],
-    goal: "经验分享",
-  },
-  {
-    id: "insp-5",
-    category: "家居生活",
-    officialTag: "#治愈系独居生活",
-    buff: "🏡 温暖生活图文专区精选推荐",
-    heatIndex: 86,
-    titleCandidates: [
-      "把20平出租屋爆改成日落小酒馆：花费不到500元的高幸福感好物",
-      "独居第3年，这6个极简收纳习惯让我再也没乱过家",
-      "下班回家不玩手机的生活实验：独居女孩治愈周五夜晚的仪式感",
-    ],
-    angle: "主打「低成本、高审美、情绪疗愈」，图文视觉色彩需保持温润暖调。",
-    whyHot: "年轻租房与独居群体粘性极高，收藏意愿强烈，适合长线沉淀忠实粉丝。",
-    recommendedTags: ["#独居生活", "#出租屋改造", "#生活碎片", "#极简生活"],
-    goal: "清单",
-  },
-  {
-    id: "insp-6",
-    category: "数码科技",
-    officialTag: "#生产力工具测评",
-    buff: "⚡ 科技新知流量池优先收录",
-    heatIndex: 84,
-    titleCandidates: [
-      "AI工具别只用DeepSeek！这套自媒体全自动流水线实操拆解",
-      "iPad千万别沦为爱奇艺！这4款学生党/打工人必装神器太香了",
-      "2026年手机摄影神仙参数：用原相机拍出电影感大片的保姆级教程",
-    ],
-    angle: "聚焦「降本增效、工具替代、零门槛落地」，避免枯燥参数堆砌。",
-    whyHot: "男性与数码高阶用户关注度高，搜索公域转化率稳定，品牌商单合作潜力大。",
-    recommendedTags: ["#生产力工具", "#AI工具推荐", "#iPad玩机技巧", "#数码好物"],
-    goal: "教程",
-  },
-];
-
-const CATEGORIES = ["全部", "自媒体搞钱", "穿搭时尚", "美妆护肤", "职场成长", "家居生活", "数码科技"];
+export type { InspirationTopic };
 
 interface InspirationPageProps {
   notify: (msg: string) => void;
   onSelectInspirationForGenerate: (topic: InspirationTopic, selectedTitle: string) => void;
 }
 
+function formatSyncTime(ts: number | null): string {
+  if (!ts) return "";
+  return new Date(ts).toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatLikes(n: number): string {
+  if (n >= 10_000) return `${(n / 10_000).toFixed(1)}万`;
+  return n.toLocaleString("zh-CN");
+}
+
 export function InspirationPage({ notify, onSelectInspirationForGenerate }: InspirationPageProps) {
+  const { state } = useStore();
+  const token = state.auth?.token ?? "";
+
+  const [topics, setTopics] = useState<InspirationTopic[]>(BUILTIN_INSPIRATIONS);
+  const [dataSource, setDataSource] = useState<"creator" | "shared" | "hotposts" | "builtin">("builtin");
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [syncPhase, setSyncPhase] = useState<"idle" | "loadingQr" | "qr" | "syncing" | "refreshingHot">("idle");
+  const [qrCode, setQrCode] = useState("");
+  const [syncError, setSyncError] = useState("");
+  const autoRefreshedRef = useRef(false);
+
   const [selectedCat, setSelectedCat] = useState("全部");
   const [searchKw, setSearchKw] = useState("");
+  const [detailTopicId, setDetailTopicId] = useState<string | null>(null);
 
-  const filtered = INSPIRATION_DATA.filter((item) => {
+  const runSync = useCallback(
+    async (silent = false) => {
+      if (!token) {
+        if (!silent) notify("请先登录账号后再连接小红书创作者中心");
+        return;
+      }
+      setSyncPhase("syncing");
+      setSyncError("");
+      try {
+        const res = await apiSyncInspirations(token);
+        if (!res.connected) {
+          setConnected(false);
+          setSyncPhase("loadingQr");
+          const qr = await apiMyNotesQr(token);
+          if (qr.connected) {
+            setConnected(true);
+            const retry = await apiSyncInspirations(token);
+            if (retry.items.length > 0) {
+              setTopics(retry.items);
+              setDataSource(retry.source);
+              setUpdatedAt(retry.updatedAt);
+              setSyncPhase("idle");
+              if (!silent) notify(`已同步 ${retry.items.length} 条官方热门话题与活动`);
+              return;
+            }
+          }
+          if (qr.qrCode) {
+            setQrCode(qr.qrCode);
+            setSyncPhase("qr");
+          } else {
+            setSyncPhase("idle");
+            setSyncError("未能获取创作者中心登录二维码，请稍后重试");
+          }
+          return;
+        }
+        setConnected(true);
+        if (res.items.length > 0) {
+          setTopics(res.items);
+          setDataSource(res.source);
+          setUpdatedAt(res.updatedAt);
+          if (!silent) notify(`已更新 ${res.items.length} 条官方热门话题与活动`);
+        } else if (!silent) {
+          notify("暂未获取到新的官方话题");
+        }
+        setSyncPhase("idle");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "官方话题同步失败";
+        setSyncPhase("idle");
+        setSyncError(msg);
+        if (!silent) notify(msg);
+      }
+    },
+    [token, notify],
+  );
+
+  const startQrConnect = useCallback(async () => {
+    if (!token) {
+      notify("请先登录账号后再连接小红书创作者中心");
+      return;
+    }
+    setSyncPhase("loadingQr");
+    setSyncError("");
+    try {
+      const qr = await apiMyNotesQr(token);
+      if (qr.connected) {
+        setConnected(true);
+        await runSync(false);
+        return;
+      }
+      if (!qr.qrCode) {
+        setSyncPhase("idle");
+        setSyncError("获取登录二维码失败，请稍后重试");
+        return;
+      }
+      setQrCode(qr.qrCode);
+      setSyncPhase("qr");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "获取登录二维码失败";
+      setSyncPhase("idle");
+      setSyncError(msg);
+    }
+  }, [token, notify, runSync]);
+
+  const refreshHotTopics = useCallback(
+    async (silent = false) => {
+      setSyncPhase("refreshingHot");
+      setSyncError("");
+      try {
+        const res = await apiRefreshHotInspirations(token || undefined);
+        if (res.items.length > 0) {
+          setTopics(res.items);
+          setDataSource(res.source);
+          setUpdatedAt(res.updatedAt);
+          if (!silent) notify(`已从全站热榜更新 ${res.items.length} 条热门话题`);
+        } else if (!silent) {
+          notify("当前暂无新的热榜话题，请稍后重试");
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "刷新热门话题失败";
+        if (!silent) {
+          setSyncError(msg);
+          notify(msg);
+        }
+      } finally {
+        setSyncPhase("idle");
+      }
+    },
+    [token, notify],
+  );
+
+  // 初次加载：读取已缓存的官方/热榜话题；未连接且无热榜数据时自动静默拉取一次热榜话题（免扫码）
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    apiGetInspirations(token || undefined)
+      .then((res) => {
+        if (cancelled) return;
+        setConnected(res.connected);
+        if (res.items.length > 0) {
+          setTopics(res.items);
+          setDataSource(res.source);
+          setUpdatedAt(res.updatedAt);
+        } else {
+          setTopics(BUILTIN_INSPIRATIONS);
+          setDataSource("builtin");
+          setUpdatedAt(null);
+          if (res.connected && token) {
+            void runSync(true);
+          } else if (!autoRefreshedRef.current) {
+            autoRefreshedRef.current = true;
+            void refreshHotTopics(true);
+          }
+        }
+      })
+      .catch(() => {
+        // 读取失败时保留内置示例
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  // 扫码连接轮询（不刷新登录页，连接成功后自动拉取官方热门话题）
+  useEffect(() => {
+    if (syncPhase !== "qr" || !token) return undefined;
+    const timer = window.setInterval(async () => {
+      const statusRes = await apiMyNotesStatus(token).catch(() => null);
+      if (statusRes?.connected) {
+        window.clearInterval(timer);
+        setConnected(true);
+        setQrCode("");
+        notify("创作者中心连接成功，正在同步官方热门话题…");
+        await runSync(false);
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [syncPhase, token, notify, runSync]);
+
+  const categories = useMemo(
+    () => ["全部", ...Array.from(new Set(topics.map((t) => t.category)))],
+    [topics],
+  );
+
+  useEffect(() => {
+    if (!categories.includes(selectedCat)) {
+      setSelectedCat("全部");
+    }
+  }, [categories, selectedCat]);
+
+  const filtered = topics.filter((item) => {
     if (selectedCat !== "全部" && item.category !== selectedCat) return false;
     if (searchKw.trim()) {
       const kw = searchKw.toLowerCase();
       const matchTag = item.officialTag.toLowerCase().includes(kw);
       const matchCat = item.category.toLowerCase().includes(kw);
+      const matchAngle = item.angle.toLowerCase().includes(kw);
+      const matchBuff = item.buff.toLowerCase().includes(kw);
       const matchTitle = item.titleCandidates.some((t) => t.toLowerCase().includes(kw));
-      if (!matchTag && !matchCat && !matchTitle) return false;
+      if (!matchTag && !matchCat && !matchAngle && !matchBuff && !matchTitle) return false;
     }
     return true;
   });
+
+  const detailTopic = detailTopicId
+    ? topics.find((item) => item.id === detailTopicId) ?? null
+    : null;
+
+  function pickTitle(item: InspirationTopic, title: string) {
+    setDetailTopicId(null);
+    notify(`已选中灵感标题：「${title}」，正在带入工坊矩阵...`);
+    onSelectInspirationForGenerate(item, title);
+  }
+
+  const busy = syncPhase === "syncing" || syncPhase === "loadingQr" || syncPhase === "refreshingHot";
 
   return (
     <div className="inspiration-page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">笔记灵感</h1>
+          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+            <h1 className="page-title mb0">笔记灵感</h1>
+            {dataSource === "builtin" ? (
+              <span className="badge">示例选题</span>
+            ) : dataSource === "hotposts" ? (
+              <span className="badge badge-green">
+                全站热榜提炼 · {topics.length} 条
+                {updatedAt ? `（${formatSyncTime(updatedAt)}）` : ""}
+              </span>
+            ) : (
+              <span className="badge badge-green">
+                已同步创作者中心 · {topics.length} 条
+                {updatedAt ? `（${formatSyncTime(updatedAt)}）` : ""}
+              </span>
+            )}
+          </div>
           <p className="page-desc">
-            精选平台热度选题，一键带入工坊矩阵成稿。
+            {dataSource === "builtin"
+              ? "当前展示内置示例，点击「刷新热门话题」即可免扫码获取各赛道实时热榜主题；也可连接创作者中心同步官方活动。"
+              : dataSource === "hotposts"
+                ? "已基于全站 10 大赛道实时热榜自动提炼热门话题与高赞标题（免扫码）；如需官方活动激励，也可连接创作者中心。"
+                : "已接入小红书创作者中心官方「笔记灵感」经典话题与「活动中心」扶持活动，点击查看参考笔记与标题，一键带入工坊成稿。"}
           </p>
+        </div>
+
+        <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+          {connected ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => void runSync(false)}
+              disabled={busy || loading}
+            >
+              {syncPhase === "syncing" ? (
+                <>
+                  <LoaderCircle size={14} className="ranking-spinner" aria-hidden />
+                  同步官方话题中…
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={14} aria-hidden />
+                  同步官方话题
+                </>
+              )}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => void refreshHotTopics(false)}
+                disabled={busy || loading}
+              >
+                {syncPhase === "refreshingHot" ? (
+                  <>
+                    <LoaderCircle size={14} className="ranking-spinner" aria-hidden />
+                    拉取热门话题中…
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw size={14} aria-hidden />
+                    刷新热门话题
+                  </>
+                )}
+              </button>
+              {token && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => void startQrConnect()}
+                  disabled={busy || syncPhase === "qr"}
+                >
+                  {syncPhase === "loadingQr" ? (
+                    <>
+                      <LoaderCircle size={14} className="ranking-spinner" aria-hidden />
+                      获取二维码…
+                    </>
+                  ) : syncPhase === "qr" ? (
+                    "等待扫码…"
+                  ) : (
+                    <>
+                      <QrCode size={14} aria-hidden />
+                      连接创作者中心
+                    </>
+                  )}
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
 
+      {syncPhase === "qr" && qrCode && (
+        <div className="card card-pad mb16">
+          <div className="xhs-login-panel">
+            <img
+              src={qrCode}
+              alt="小红书创作者中心登录二维码"
+              style={{
+                width: 160,
+                height: 160,
+                objectFit: "contain",
+                background: "#fff",
+                padding: 6,
+                borderRadius: 10,
+                border: "1px solid var(--border)",
+              }}
+            />
+            <div>
+              <div className="strong">请使用小红书 App「扫一扫」连接创作者中心</div>
+              <div className="muted mt8" style={{ fontSize: 12, lineHeight: 1.6 }}>
+                连接后将自动抓取官方「笔记灵感」热门话题与「活动中心」流量扶持活动；会话会持久保存，后续可直接一键刷新。
+              </div>
+              <div className="row mt10" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-secondary"
+                  onClick={() => void startQrConnect()}
+                >
+                  <RefreshCw size={12} aria-hidden />
+                  刷新二维码
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-ghost"
+                  onClick={() => {
+                    setSyncPhase("idle");
+                    setQrCode("");
+                  }}
+                >
+                  暂不连接
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {syncError && (
+        <div className="alert-banner mb16" role="status">
+          <span>{syncError}</span>
+        </div>
+      )}
+
       {/* 赛道与关键词检索行 */}
-      <div className="row-between mb20" style={{ flexWrap: "wrap", gap: 12 }}>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          {CATEGORIES.map((cat) => (
+      <div className="row-between mb16" style={{ flexWrap: "wrap", gap: 12 }}>
+        <div className="pill-group">
+          {categories.map((cat) => (
             <button
               key={cat}
-              className={`btn btn-sm ${selectedCat === cat ? "btn-primary" : "btn-secondary"}`}
+              className={`pill ${selectedCat === cat ? "active" : ""}`}
               onClick={() => setSelectedCat(cat)}
             >
               {cat}
@@ -170,137 +429,231 @@ export function InspirationPage({ notify, onSelectInspirationForGenerate }: Insp
         </div>
 
         <div className="search-wrap" style={{ minWidth: 240, position: "relative" }}>
-          <Search size={14} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-3)" }} />
+          <Search
+            size={14}
+            style={{
+              position: "absolute",
+              left: 12,
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: "var(--text-3)",
+            }}
+            aria-hidden
+          />
           <input
             className="input"
             style={{ paddingLeft: 34, height: 36, fontSize: 13 }}
             placeholder="搜索官方话题 / 选题关键词..."
             value={searchKw}
             onChange={(e) => setSearchKw(e.target.value)}
+            aria-label="搜索灵感选题"
           />
         </div>
       </div>
 
-      {/* 灵感卡片瀑布流网格 */}
-      <div className="grid grid-2" style={{ gap: 16 }}>
-        {filtered.map((item) => (
-          <div key={item.id} className="card card-pad" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {/* 卡片头部 */}
-            <div className="row-between" style={{ alignItems: "center" }}>
-              <div className="row" style={{ alignItems: "center", gap: 8 }}>
-                <span
-                  style={{
-                    background: "#ff2442",
-                    color: "#ffffff",
-                    fontWeight: 700,
-                    fontSize: 13,
-                    padding: "3px 10px",
-                    borderRadius: 9999,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                  }}
-                >
-                  <Hash size={13} />
-                  {item.officialTag.replace("#", "")}
-                </span>
-                <span className="badge" style={{ fontSize: 11 }}>{item.category}</span>
-              </div>
-              <div className="row" style={{ alignItems: "center", gap: 4 }}>
-                <TrendingUp size={14} style={{ color: "#ff2442" }} />
-                <span className="strong" style={{ color: "#ff2442", fontSize: 13 }}>热度 {item.heatIndex}</span>
-              </div>
-            </div>
-
-            {/* 官方推流 Buff 提示条 */}
+      {/* 简约列表 */}
+      {filtered.length === 0 ? (
+        <div className="card">
+          <div className="empty">
+            <Sparkles size={24} className="empty-icon" aria-hidden />
+            <div className="strong">没有匹配的灵感选题</div>
+            <div className="mt8 muted">换个赛道分类或搜索关键词试试</div>
+          </div>
+        </div>
+      ) : (
+        <div className="compact-list">
+          {filtered.map((item) => (
             <div
-              style={{
-                background: "rgba(255, 36, 66, 0.06)",
-                border: "1px dashed rgba(255, 36, 66, 0.25)",
-                padding: "8px 12px",
-                borderRadius: 8,
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: "#e61937",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
+              key={item.id}
+              className="compact-row"
+              role="button"
+              tabIndex={0}
+              onClick={() => setDetailTopicId(item.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setDetailTopicId(item.id);
+                }
               }}
             >
-              <Zap size={14} />
-              {item.buff}
-            </div>
+              <div className="compact-row-main">
+                <div className="compact-row-title-line">
+                  <span className="insp-tag-pill">
+                    <Hash size={12} aria-hidden />
+                    {item.officialTag.replace("#", "")}
+                  </span>
+                  <span className="compact-row-title">{item.titleCandidates[0]}</span>
+                  <span className="badge case-row-track">{item.category}</span>
+                </div>
+                <div className="compact-row-sub">
+                  <span className="compact-row-ellipsis">{item.buff}</span>
+                </div>
+              </div>
 
-            {/* 爆款切入角度与平台归因 */}
-            <div style={{ background: "var(--surface-2)", padding: 12, borderRadius: 8, fontSize: 12.5, lineHeight: 1.5 }}>
-              <div className="row" style={{ alignItems: "center", gap: 6, color: "var(--text)" }}>
-                <Sparkles size={13} style={{ color: "#d97706" }} />
-                <span className="strong">爆款切入角度：</span>
-                <span>{item.angle}</span>
-              </div>
-              <div className="muted mt6" style={{ fontSize: 11.5 }}>
-                💡 <strong>为什么火：</strong>{item.whyHot}
+              <div className="compact-row-right">
+                <span className="badge case-row-goal">{item.goal}</span>
+                <span className="case-row-heat" title="话题综合热度指数">
+                  <Flame size={13} className="case-heat-icon" aria-hidden />
+                  {item.heatIndex}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary compact-row-quick-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    notify(`已选中「${item.officialTag}」，正在带入 AI 工坊生成...`);
+                    onSelectInspirationForGenerate(item, item.titleCandidates[0]);
+                  }}
+                >
+                  <Sparkles size={13} aria-hidden />
+                  创作
+                </button>
+                <ChevronRight size={16} className="compact-row-chevron" aria-hidden />
               </div>
             </div>
+          ))}
+        </div>
+      )}
 
-            {/* 黄金标题候选 */}
-            <div>
-              <div className="muted mb6" style={{ fontSize: 12, fontWeight: 600 }}>
-                推荐黄金标题候选（点击直接采用）：
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {item.titleCandidates.map((title, i) => (
-                  <div
-                    key={i}
-                    onClick={() => {
-                      notify(`已选中灵感标题：「${title}」，正在带入工坊矩阵...`);
-                      onSelectInspirationForGenerate(item, title);
-                    }}
-                    style={{
-                      padding: "8px 12px",
-                      background: "var(--surface)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 6,
-                      fontSize: 13,
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      transition: "all var(--dur-fast)",
-                    }}
-                    className="inspiration-title-item"
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <span style={{ flex: 1, paddingRight: 8 }}>{title}</span>
-                    <ArrowRight size={14} style={{ color: "var(--accent)", flexShrink: 0 }} />
+      {/* 二级弹窗：灵感选题详情与黄金标题候选 */}
+      {detailTopic && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={detailTopic.officialTag}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailTopicId(null);
+          }}
+        >
+          <div className="modal-shell" style={{ maxWidth: 680 }}>
+            <button
+              className="modal-close"
+              onClick={() => setDetailTopicId(null)}
+              aria-label="关闭"
+            >
+              <X size={18} aria-hidden />
+            </button>
+            <div className="modal">
+              <div className="modal-head" style={{ paddingRight: 40, marginBottom: 12 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+                    <span className="insp-tag-pill insp-tag-pill-lg">
+                      <Hash size={13} aria-hidden />
+                      {detailTopic.officialTag.replace("#", "")}
+                    </span>
+                    <span className="badge">{detailTopic.category}</span>
+                    <span className="badge">{detailTopic.goal}</span>
+                    <span className="case-card-heat-pill">
+                      <Flame size={12} className="case-heat-icon" aria-hidden />
+                      <span className="case-heat-val">{detailTopic.heatIndex}</span>
+                      <span className="case-heat-label">热度</span>
+                    </span>
                   </div>
-                ))}
+                </div>
               </div>
-            </div>
 
-            {/* 底部推荐标签与一键创作 */}
-            <div className="row-between mt4" style={{ alignItems: "center", borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                {item.recommendedTags.map((t, idx) => (
-                  <span key={idx} className="muted" style={{ fontSize: 11 }}>{t}</span>
+              <div className="insp-buff-bar">
+                <Zap size={14} aria-hidden style={{ flexShrink: 0 }} />
+                <span>{detailTopic.buff}</span>
+              </div>
+
+              <div className="case-detail-section">
+                <div className="case-drawer-title">爆款切入角度</div>
+                <div className="case-drawer-body">{detailTopic.angle}</div>
+              </div>
+
+              <div className="case-detail-section">
+                <div className="case-drawer-title">为什么火（平台归因）</div>
+                <div className="case-drawer-body">{detailTopic.whyHot}</div>
+              </div>
+
+              <div className="case-detail-section">
+                <div className="case-drawer-title">推荐黄金标题候选（点击直接采用生成）</div>
+                <div className="insp-titles-list">
+                  {detailTopic.titleCandidates.map((title, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className="insp-title-option"
+                      onClick={() => pickTitle(detailTopic, title)}
+                    >
+                      <span className="insp-title-idx">{i + 1}</span>
+                      <span className="insp-title-text">{title}</span>
+                      <ArrowRight size={14} className="insp-title-arrow" aria-hidden />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {detailTopic.sampleNotes && detailTopic.sampleNotes.length > 0 && (
+                <div className="case-detail-section">
+                  <div className="case-drawer-title">官方高赞示例笔记</div>
+                  <div className="insp-titles-list">
+                    {detailTopic.sampleNotes.map((note, idx) => (
+                      <div key={note.noteId || idx} className="insp-title-option" style={{ cursor: "default" }}>
+                        <span className="insp-title-idx">{idx + 1}</span>
+                        <span className="insp-title-text">{note.title}</span>
+                        <span className="muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                          <Heart size={12} aria-hidden />
+                          {formatLikes(note.likes)}
+                        </span>
+                        {note.sourceUrl && (
+                          <a
+                            href={note.sourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-xs btn-ghost"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            原文 <ExternalLink size={11} aria-hidden />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>
+                {detailTopic.recommendedTags.map((t, idx) => (
+                  <span key={idx} className="badge">{t}</span>
                 ))}
               </div>
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => {
-                  const defaultTitle = item.titleCandidates[0];
-                  notify(`已选中「${item.officialTag}」，正在带入 AI 工坊生成...`);
-                  onSelectInspirationForGenerate(item, defaultTitle);
-                }}
-              >
-                <Sparkles size={13} />
-                以此灵感一键创作
-              </button>
+
+              <div className="case-detail-modal-footer">
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setDetailTopicId(null)}
+                  >
+                    关闭
+                  </button>
+                  {detailTopic.sourceUrl && (
+                    <a
+                      href={detailTopic.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-sm btn-secondary"
+                    >
+                      打开官方话题/活动 <ExternalLink size={13} aria-hidden />
+                    </a>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary case-cta-btn"
+                  onClick={() => pickTitle(detailTopic, detailTopic.titleCandidates[0])}
+                >
+                  <Sparkles size={14} aria-hidden />
+                  以此灵感一键创作
+                </button>
+              </div>
             </div>
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

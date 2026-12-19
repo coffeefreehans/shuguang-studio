@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   isAutoSyncedToday,
   matchCreatorNotes,
+  mergeSyncedNoteContent,
+  toImportedNote,
   toPerformanceRecord,
   type CreatorNoteStats,
 } from "../domain/xhs/autoSync";
@@ -128,5 +130,77 @@ describe("toPerformanceRecord 记录转换", () => {
     expect(rec.shareCount).toBe(5);
     expect(rec.note.startsWith("auto:")).toBe(true);
     expect(String(rec.id)).toContain("x9");
+  });
+});
+
+describe("toImportedNote 与 mergeSyncedNoteContent 正文导入和回填", () => {
+  it("导入笔记时保留正文与标签", () => {
+    const imported = toImportedNote(
+      stats({
+        noteId: "645a00001111222233334444",
+        title: "做爆款笔记，不用自己写",
+        bodyText: "这是同步抓回来的完整正文",
+        tags: ["#运营", "小红书"],
+      }),
+      "影视娱乐",
+      "acc-1",
+    );
+    expect(imported.id).toBe("xhs-645a00001111222233334444");
+    expect(imported.bodyText).toBe("这是同步抓回来的完整正文");
+    expect(imported.tags).toEqual(["运营", "小红书"]);
+    expect(imported.status).toBe("published");
+  });
+
+  it("已导入但正文为空的旧笔记在二次同步时自动补全正文，不覆盖已有正文", () => {
+    const emptyImported = toImportedNote(
+      stats({ noteId: "645a00001111222233334444", title: "旧导入笔记" }),
+      "影视娱乐",
+      "acc-1",
+    );
+    expect(emptyImported.bodyText).toBe("");
+
+    const backfilled = mergeSyncedNoteContent(
+      emptyImported,
+      stats({
+        noteId: "645a00001111222233334444",
+        title: "旧导入笔记",
+        bodyText: "补全的正文内容",
+        tags: ["效率工具"],
+      }),
+    );
+    expect(backfilled?.bodyText).toBe("补全的正文内容");
+    expect(backfilled?.tags).toEqual(["效率工具"]);
+
+    const userEdited: Note = {
+      ...emptyImported,
+      bodyText: "用户自己手写的正文",
+      tags: ["自定义"],
+    };
+    expect(
+      mergeSyncedNoteContent(
+        userEdited,
+        stats({
+          noteId: "645a00001111222233334444",
+          title: "旧导入笔记",
+          bodyText: "远端正文",
+          tags: ["远端标签"],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("matchCreatorNotes 优先按 xhs-noteId 精确关联已导入笔记（即使本地标题被修改）", () => {
+    const imported: Note = {
+      ...localNotes[0],
+      id: "xhs-note999",
+      selectedTitle: "我修改过的本地标题",
+    };
+    const { matched, unmatched } = matchCreatorNotes(
+      [imported],
+      [stats({ noteId: "note999", title: "创作者中心原标题" })],
+    );
+    expect(matched).toHaveLength(1);
+    expect(matched[0].note.id).toBe("xhs-note999");
+    expect(unmatched).toHaveLength(0);
   });
 });

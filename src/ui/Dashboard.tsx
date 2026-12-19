@@ -122,7 +122,7 @@ export function Dashboard({
         <StatCard
           label="已发布"
           value={published}
-          sub="内容已同步小红书"
+          sub={published > 0 ? "已发布到小红书" : "发布后在此追踪"}
           icon={<CheckCircle2 size={18} />}
           colorVariant="emerald"
           onClick={() => onNavigate("review")}

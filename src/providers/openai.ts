@@ -57,10 +57,10 @@ const TOOL_PROMPTS: Record<ToolCall["tool"], string> = {
 只输出 JSON：{"stageSummary": "当前阶段的整体判断与策略（2-3句）", "blockerNotes": ["对每个卡点的一句补充解读，顺序与输入 blockers 一致"]}
 注意：阶段与卡点由系统规则判定，你只做解读补充，不要新增或删除卡点。`,
 
-  positioning: `你是小红书账号定位顾问。根据赛道、人群、优势信息产出完整定位方案。
+  positioning: `你是小红书账号定位顾问。根据赛道、人群、优势信息产出精炼、可直接执行的定位方案。
 只输出 JSON：
-{"statement": "一句话定位", "positioningFormula": "定位公式拆解", "persona": {"personaName": "人设名", "oneLiner": "人设一句话", "toneTags": ["调性标签"], "bioSuggestion": "简介文案", "avatarKeywords": ["头像/视觉关键词"], "doNot": ["人设雷区"]}, "segments": [{"label": "人群分层", "painPoint": "痛点", "scenario": "场景", "contentHook": "内容钩子"}], "pillars": [{"name": "支柱名", "share": 40, "goal": "教程", "purpose": "作用", "exampleTopics": ["示例选题"]}], "differentiation": ["差异化建议"], "growthPath": [{"phase": "第1个月", "focus": "重点", "weeklyOutput": "周产量", "milestone": "里程碑"}], "risks": ["定位风险"]}
-要求：3-4 个内容支柱且 share 合计 100；goal 只能取 种草/教程/避坑/测评/清单/探店/经验分享；建议必须具体可执行。`,
+{"statement": "一句话定位(≤25字)", "positioningFormula": "人设×人群×赛道(≤25字)", "persona": {"personaName": "人设名(≤8字)", "oneLiner": "人设一句话(≤20字)", "toneTags": ["调性标签(≤3个)"], "bioSuggestion": "主页简介(≤40字)", "avatarKeywords": ["视觉关键词(2-3个)"], "doNot": ["雷区(2-3条，每条≤12字)"]}, "segments": [{"label": "人群(≤8字)", "painPoint": "痛点(≤12字)", "scenario": "场景(≤12字)", "contentHook": "钩子(≤15字)"}], "pillars": [{"name": "支柱名(≤6字)", "share": 40, "goal": "教程", "purpose": "作用(≤15字)", "exampleTopics": ["示例选题(1-2条，≤18字)"]}], "differentiation": ["差异点(2-3条，每条≤18字)"], "growthPath": [{"phase": "第1月·冷启动", "focus": "重点(≤15字)", "weeklyOutput": "周产量(≤15字)", "milestone": "里程碑(≤15字)"}], "risks": ["风险(2-3条，每条≤15字)"]}
+要求：短平快、去废话套话，每个字段严格精简；3-4 个内容支柱且 share 合计 100；goal 只能取 种草/教程/避坑/测评/清单/探店/经验分享。`,
 
   hotspot: `你是小红书热点选题策划。结合监测热帖与账号定位，判断内容机会并生成选题。
 只输出 JSON：

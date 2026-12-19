@@ -7,6 +7,8 @@ import type { Note } from "../types";
 export interface CreatorNoteStats {
   noteId: string;
   title: string;
+  bodyText?: string;
+  tags?: string[];
   views: number;
   likes: number;
   favorites: number;
@@ -33,8 +35,12 @@ export function matchCreatorNotes(
     const cTitle = cn.title.trim();
     let target: Note | undefined;
 
-    // 1) 精确
-    target = localNotes.find((n) => !used.has(n.id) && n.selectedTitle.trim() === cTitle);
+    // 0) 已导入的同源笔记按 noteId 精确关联（防止后续改标题后重复导入）
+    target = localNotes.find((n) => !used.has(n.id) && n.id === `xhs-${cn.noteId}`);
+    // 1) 精确标题
+    if (!target) {
+      target = localNotes.find((n) => !used.has(n.id) && n.selectedTitle.trim() === cTitle);
+    }
     // 2) 包含（复制时可能补了话题后缀）
     if (!target) {
       target = localNotes.find(
@@ -112,6 +118,11 @@ export function hasTodayStatsIncreased(
   );
 }
 
+function normalizeSyncedTags(tags?: string[]): string[] {
+  if (!Array.isArray(tags)) return [];
+  return [...new Set(tags.map((t) => t.replace(/^#+|#+$/g, "").trim()).filter(Boolean))].slice(0, 12);
+}
+
 /** 将创作者中心同步到的未匹配历史笔记转为本地已发布内容资产。 */
 export function toImportedNote(
   stats: CreatorNoteStats,
@@ -125,13 +136,31 @@ export function toImportedNote(
     goal: "经验分享",
     topicTitle: stats.title,
     selectedTitle: stats.title,
-    bodyText: "",
-    tags: [],
+    bodyText: (stats.bodyText ?? "").trim(),
+    tags: normalizeSyncedTags(stats.tags),
     coverText: stats.title.slice(0, 12),
     commentGuide: "",
     status: "published",
     accountId,
     createdAt: now,
     updatedAt: now,
+  };
+}
+
+/** 若本地已存在匹配笔记但正文或话题标签为空，用同步到的正文/标签补全（绝不覆盖用户已有编辑）。 */
+export function mergeSyncedNoteContent(
+  note: Note,
+  stats: CreatorNoteStats,
+): Note | null {
+  const incomingBody = (stats.bodyText ?? "").trim();
+  const incomingTags = normalizeSyncedTags(stats.tags);
+  const needBody = !note.bodyText.trim() && Boolean(incomingBody);
+  const needTags = note.tags.filter(Boolean).length === 0 && incomingTags.length > 0;
+  if (!needBody && !needTags) return null;
+  return {
+    ...note,
+    bodyText: needBody ? incomingBody : note.bodyText,
+    tags: needTags ? incomingTags : note.tags,
+    updatedAt: Date.now(),
   };
 }

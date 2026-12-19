@@ -5,6 +5,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import {
+  BarChart3,
+  ChevronRight,
   Download,
   FileText,
   ImageIcon,
@@ -17,7 +19,7 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { useStore } from "../store/store";
+import { getActiveProfile, useStore } from "../store/store";
 import {
   apiListTeams,
   apiShareNoteToTeam,
@@ -31,6 +33,7 @@ import type { Page } from "./ui";
 import { formatTime } from "./ui";
 import { CoverPanel } from "./studio/CoverPanel";
 import { LayoutPanel } from "./studio/LayoutPanel";
+import { NoteSeoOptimizer } from "./studio/shared";
 import { QualityGateCard } from "./PublishExtras";
 
 const FILTERS: Array<{ value: "all" | ContentStatus; label: string }> = [
@@ -41,8 +44,8 @@ const FILTERS: Array<{ value: "all" | ContentStatus; label: string }> = [
   { value: "archived", label: "已归档" },
 ];
 
-/** 编辑弹窗页签：正文编辑 / 封面制作 / 图文排版 */
-type EditTab = "content" | "cover" | "layout";
+/** 编辑弹窗页签：正文编辑 / 搜索埋词 / 封面制作 / 图文排版 */
+type EditTab = "content" | "keywords" | "cover" | "layout";
 
 export function LibraryPage({
   onNavigate,
@@ -60,6 +63,7 @@ export function LibraryPage({
   onConsumeFocus?: () => void;
 }) {
   const { state, dispatch } = useStore();
+  const profile = getActiveProfile(state);
   const { notes, packages } = state;
 
   const [filter, setFilter] = useState<"all" | ContentStatus>("all");
@@ -67,7 +71,13 @@ export function LibraryPage({
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"updated" | "created">("updated");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ title: string; body: string; labels: string }>({ title: "", body: "", labels: "" });
+  const [draft, setDraft] = useState<{
+    title: string;
+    body: string;
+    labels: string;
+    tags: string[];
+    commentGuide: string;
+  }>({ title: "", body: "", labels: "", tags: [], commentGuide: "" });
   const [editTab, setEditTab] = useState<EditTab>("content");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [pkgNote, setPkgNote] = useState<Note | null>(null);
@@ -106,6 +116,8 @@ export function LibraryPage({
       title: n.selectedTitle,
       body: n.bodyText,
       labels: (n.labels ?? []).join(", "),
+      tags: n.tags,
+      commentGuide: n.commentGuide,
     });
     setEditTab(tab);
     setEditingId(n.id);
@@ -132,6 +144,8 @@ export function LibraryPage({
       selectedTitle: draft.title.trim(),
       bodyText: draft.body,
       labels: draft.labels.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
+      tags: draft.tags.map((t) => t.replace(/^#/, "").trim()).filter(Boolean),
+      commentGuide: draft.commentGuide,
       updatedAt: Date.now(),
     };
     dispatch({ type: "updateNote", note });
@@ -146,12 +160,13 @@ export function LibraryPage({
     return saved;
   }
 
-  /** 离开「正文」页时先静默保存，封面/排版面板以保存后的笔记为预填。 */
+  /** 离开「正文」或「搜索埋词」页时先静默保存，切换页签不丢修改。 */
   function switchEditTab(tab: EditTab) {
     if (tab === editTab) return;
-    if (editTab === "content") {
+    if (editTab === "content" || editTab === "keywords") {
       if (!saveEdit()) return;
-      notify(tab === "cover" ? "正文已保存，开始做封面" : "正文已保存，开始做排版");
+      if (tab === "cover") notify("内容已保存，开始做封面");
+      else if (tab === "layout") notify("内容已保存，开始做排版");
     }
     setEditTab(tab);
   }
@@ -310,7 +325,7 @@ export function LibraryPage({
         )}
       </div>
 
-      <div className="list mt16">
+      <div className="mt16">
         {filtered.length === 0 ? (
           <div className="card">
             <div className="empty">
@@ -327,122 +342,233 @@ export function LibraryPage({
             </div>
           </div>
         ) : (
-          filtered.map((n) => {
-            const pkg = packages[n.id];
-            const gate = runQualityGate(n);
-            const gateBadge =
-              gate.level === "fail"
-                ? { cls: "badge-red", text: "门禁不通过" }
-                : gate.level === "warn"
-                  ? { cls: "badge-amber", text: "门禁有建议" }
-                  : { cls: "badge-green", text: "门禁通过" };
-            return (
-              <div className="library-card mb16" key={n.id}>
-                <div className="library-thumb-wrap">
-                  {n.coverThumb ? (
-                    <img
-                      src={n.coverThumb}
-                      alt="封面"
-                      className="library-thumb"
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        display: "grid",
-                        placeItems: "center",
-                        color: "var(--text-3)",
-                      }}
-                      aria-label="暂无封面"
-                    >
-                      <ImageIcon size={22} aria-hidden />
-                    </div>
-                  )}
-                </div>
-
-                <div className="library-main">
-                  <div className="row wrap" style={{ gap: 6, marginBottom: 6 }}>
-                    <span className={`badge ${n.status === "published" ? "badge-green" : n.status === "ready" ? "badge-red" : ""}`}>
-                      {STATUS_LABELS[n.status]}
-                    </span>
-                    {(n.labels ?? []).map((l) => (
-                      <span key={l} className="badge badge-amber">{l}</span>
-                    ))}
-                    <span className="badge">{n.track}</span>
-                    <span className={`badge ${gateBadge.cls}`} title={gate.summary}>
-                      {gateBadge.text}
-                    </span>
-                    {pkg?.scheduledAt && (
-                      <span className="badge badge-red">
-                        排期 {pkg.scheduledAt.slice(5, 16).replace("T", " ")}
-                      </span>
+          <div className="compact-list">
+            {filtered.map((n) => {
+              const pkg = packages[n.id];
+              const gate = runQualityGate(n);
+              const gateInfo =
+                gate.level === "fail"
+                  ? { dot: "dot-fail", text: "门禁不通过" }
+                  : gate.level === "warn"
+                    ? { dot: "dot-warn", text: "门禁有建议" }
+                    : { dot: "dot-ok", text: "门禁通过" };
+              const titleText = n.selectedTitle || n.topicTitle || "未命名笔记";
+              const labels = n.labels ?? [];
+              return (
+                <div
+                  className="compact-row"
+                  key={n.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openEdit(n)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openEdit(n);
+                    }
+                  }}
+                >
+                  <div className="compact-row-thumb">
+                    {n.coverThumb ? (
+                      <img src={n.coverThumb} alt="" className="compact-row-thumb-img" />
+                    ) : (
+                      <ImageIcon size={16} aria-hidden />
                     )}
-                    <span className="muted" style={{ fontSize: 11.5, marginLeft: "auto" }}>
-                      编辑于 {formatTime(n.updatedAt)}
+                  </div>
+
+                  <div className="compact-row-main">
+                    <div className="compact-row-title-line">
+                      <span className="compact-row-title">{titleText}</span>
+                      <span
+                        className={`badge ${
+                          n.status === "published"
+                            ? "badge-green"
+                            : n.status === "ready"
+                              ? "badge-red"
+                              : ""
+                        }`}
+                      >
+                        {STATUS_LABELS[n.status]}
+                      </span>
+                      {pkg?.scheduledAt && (
+                        <span className="badge badge-red">
+                          排期 {pkg.scheduledAt.slice(5, 16).replace("T", " ")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="compact-row-sub">
+                      <span>{n.track || "未设赛道"}</span>
+                      <span className="compact-dot" aria-hidden>·</span>
+                      <span className="compact-gate-inline" title={gate.summary}>
+                        <span className={`compact-gate-dot ${gateInfo.dot}`} aria-hidden />
+                        {gateInfo.text}
+                      </span>
+                      {labels.length > 0 && (
+                        <>
+                          <span className="compact-dot" aria-hidden>·</span>
+                          <span className="compact-row-tags">
+                            {labels.slice(0, 2).join(" / ")}
+                            {labels.length > 2 ? ` +${labels.length - 2}` : ""}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="compact-row-right">
+                    <span className="compact-row-time" title={`编辑于 ${formatTime(n.updatedAt)}`}>
+                      {formatTime(n.updatedAt).slice(5)}
                     </span>
-                  </div>
-
-                  <div className="library-title">{n.selectedTitle || n.topicTitle}</div>
-                  <div className="library-snippet">
-                    {n.bodyText.replace(/\n/g, " ").slice(0, 100)}
-                    {n.bodyText.length > 100 ? "…" : ""}
-                  </div>
-
-                  <div className="library-actions-row">
-                    <button className="btn btn-sm btn-primary" onClick={() => openEdit(n)}>
-                      编辑内容
-                    </button>
-                    {n.status !== "published" &&
-                      (pkg ? (
-                        <button className="btn btn-sm" onClick={() => onNavigate("publish")}>
-                          <PackageCheck size={14} aria-hidden />
-                          打开发布包
+                    {n.status !== "published" ? (
+                      pkg ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm compact-row-quick-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onNavigate("publish");
+                          }}
+                        >
+                          <PackageCheck size={13} aria-hidden />
+                          发布包
                         </button>
                       ) : (
                         <button
-                          className="btn btn-sm"
-                          onClick={() => setPkgNote(n)}
+                          type="button"
+                          className="btn btn-sm compact-row-quick-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPkgNote(n);
+                          }}
                         >
-                          <Send size={14} aria-hidden />
-                          生成发布包
+                          <Send size={13} aria-hidden />
+                          打包
                         </button>
-                      ))}
-                    {n.status === "published" && (
-                      <button className="btn btn-sm" onClick={() => onNavigate("review")}>
-                        去复盘
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm compact-row-quick-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigate("review");
+                        }}
+                      >
+                        <BarChart3 size={13} aria-hidden />
+                        复盘
                       </button>
                     )}
-                    {canShare && (
-                      <button className="btn btn-sm btn-ghost" onClick={() => openShare(n)}>
-                        <Share2 size={14} aria-hidden />
-                        分享
-                      </button>
-                    )}
-                    <button
-                      className="btn btn-sm btn-ghost btn-danger"
-                      onClick={() => setConfirmDelete(n.id)}
-                      title="删除"
-                      aria-label="删除此内容"
-                      style={{ marginLeft: "auto" }}
-                    >
-                      <Trash2 size={14} aria-hidden />
-                    </button>
+                    <ChevronRight size={16} className="compact-row-chevron" aria-hidden />
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {editing && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="编辑内容">
+      {editing && (() => {
+        const editingPkg = packages[editing.id];
+        const editingGate = runQualityGate(editing);
+        const editingGateCls =
+          editingGate.level === "fail"
+            ? "badge-red"
+            : editingGate.level === "warn"
+              ? "badge-amber"
+              : "badge-green";
+        const editingGateText =
+          editingGate.level === "fail"
+            ? "门禁不通过"
+            : editingGate.level === "warn"
+              ? "门禁有建议"
+              : "门禁通过";
+        return (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="笔记详情与编辑"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingId(null);
+          }}
+        >
           <div className="modal-shell" style={{ maxWidth: 880 }}>
             <button className="modal-close" onClick={() => setEditingId(null)} aria-label="关闭">
               <X size={18} aria-hidden />
             </button>
             <div className="modal">
-              <div className="modal-head">
-                <h2 className="modal-title">编辑内容</h2>
+              <div className="modal-head" style={{ paddingRight: 40, marginBottom: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="modal-title" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {editing.selectedTitle || editing.topicTitle || "编辑内容"}
+                  </h2>
+                  <div className="row wrap mt4" style={{ gap: 6 }}>
+                    <span className={`badge ${editing.status === "published" ? "badge-green" : editing.status === "ready" ? "badge-red" : ""}`}>
+                      {STATUS_LABELS[editing.status]}
+                    </span>
+                    <span className="badge">{editing.track || "未设赛道"}</span>
+                    <span className={`badge ${editingGateCls}`} title={editingGate.summary}>
+                      {editingGateText}
+                    </span>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      编辑于 {formatTime(editing.updatedAt)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="library-modal-toolbar">
+                {editing.status !== "published" &&
+                  (editingPkg ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setEditingId(null);
+                        onNavigate("publish");
+                      }}
+                    >
+                      <PackageCheck size={14} aria-hidden />
+                      打开发布包
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setPkgNote(editing)}
+                    >
+                      <Send size={14} aria-hidden />
+                      生成发布包
+                    </button>
+                  ))}
+                {editing.status === "published" && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setEditingId(null);
+                      onNavigate("review");
+                    }}
+                  >
+                    <BarChart3 size={14} aria-hidden />
+                    去复盘
+                  </button>
+                )}
+                {canShare && (
+                  <button type="button" className="btn btn-sm" onClick={() => openShare(editing)}>
+                    <Share2 size={14} aria-hidden />
+                    分享到团队
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost btn-danger"
+                  style={{ marginLeft: "auto" }}
+                  onClick={() => setConfirmDelete(editing.id)}
+                >
+                  <Trash2 size={14} aria-hidden />
+                  删除笔记
+                </button>
               </div>
 
             <div className="row wrap" style={{ gap: 10, marginBottom: 12 }}>
@@ -473,6 +599,14 @@ export function LibraryPage({
                 onClick={() => switchEditTab("content")}
               >
                 正文
+              </button>
+              <button
+                role="tab"
+                aria-selected={editTab === "keywords"}
+                className={`pill ${editTab === "keywords" ? "active" : ""}`}
+                onClick={() => switchEditTab("keywords")}
+              >
+                搜索埋词
               </button>
               <button
                 role="tab"
@@ -541,7 +675,38 @@ export function LibraryPage({
             )}
 
 
-                {editTab === "cover" && (
+            {editTab === "keywords" && (
+              <NoteSeoOptimizer
+                key={editing.id}
+                value={{
+                  title: draft.title,
+                  body: draft.body,
+                  tags: draft.tags,
+                  commentGuide: draft.commentGuide,
+                }}
+                goal={editing.goal}
+                track={editing.track || profile.contentTrack}
+                audience={profile.targetAudience}
+                product={profile.productName}
+                onChange={(next) =>
+                  setDraft({
+                    ...draft,
+                    title: next.title,
+                    body: next.body,
+                    tags: next.tags,
+                    commentGuide: next.commentGuide,
+                  })
+                }
+                onSave={() => saveAndClose("搜索优化已保存")}
+                saveLabel="保存优化并关闭"
+                notify={notify}
+                official={true}
+                model=""
+                onUpgrade={onUpgrade}
+              />
+            )}
+
+            {editTab === "cover" && (
                   <CoverPanel
                     key={editing.id}
                     env={{
@@ -582,7 +747,8 @@ export function LibraryPage({
           </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {pkgNote && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="选择发布形态">
@@ -676,6 +842,7 @@ export function LibraryPage({
                 className="btn btn-danger"
                 onClick={() => {
                   dispatch({ type: "removeNote", id: confirmDelete });
+                  if (editingId === confirmDelete) setEditingId(null);
                   setConfirmDelete(null);
                   notify("已删除");
                 }}

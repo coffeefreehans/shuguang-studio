@@ -5,10 +5,12 @@ import { getQuota, hasCapability, quotaRemaining } from "../src/domain/entitleme
 import type { Plan } from "../src/domain/types";
 import type { CaseTemplate } from "../src/domain/case";
 import {
+  generateVerificationCode,
   hashPassword,
   isValidEmail,
   newToken,
   validateRegistrationInput,
+  verifyAdminPassword,
   verifyCodeRecord,
   verifyPassword,
 } from "./auth";
@@ -18,22 +20,18 @@ import {
   countOrders,
   countPaidUsers,
   countUsers,
-  createOrder,
   createOrderWithDetails,
-  createPasswordReset,
   createSession,
   createSubscription,
   createTeam,
   createTeamNote,
   createUser,
-  deletePasswordReset,
   deleteSession,
   deleteVerificationCode,
   expireSubscription,
   extendSubscription,
   findMember,
   findOrder,
-  findPasswordReset,
   findSession,
   findTeam,
   findUserByEmail,
@@ -43,18 +41,20 @@ import {
   incrementGenerateCount,
   isTeamAdmin,
   latestActiveSubscription,
+  listCreatorInspirations,
   listMembers,
   listTeamNotes,
   listTeamsByUser,
   listUsers,
-  markOrderPaid,
   markOrderPaidWithTradeNo,
+  replaceCreatorInspirations,
   saveUserCloudData,
   saveVerificationCode,
   setGenerateCount,
   setUserPlan,
   setUserQuotaOverride,
   totalRevenue,
+  totalRevenueByCurrency,
   updateUserPassword,
   type UserRow,
 } from "./db";
@@ -71,6 +71,7 @@ import { isToolId } from "../src/providers/types";
 import { getToolMeta } from "../src/domain/xhs/registry";
 import type { ToolCall } from "../src/domain/xhs/registry";
 import {
+  getHotPostInspirations,
   getHotPostRanking,
   startHotPostScheduler,
   syncHotPosts,
@@ -82,10 +83,21 @@ import {
   getXhsLoginStatus,
   collectNoteComments,
 } from "./xiaohongshu";
-import { checkCreatorLoginStatus, collectMyNoteStats, getCreatorLoginQr } from "./creatorCollector";
+import {
+  checkCreatorLoginStatus,
+  collectCreatorInspirations,
+  collectMyNoteStats,
+  getCreatorLoginQr,
+} from "./creatorCollector";
 import { publishNoteViaCreator } from "./creatorPublisher";
 import { loadPublishAssets, savePublishAssets } from "./publishAssets";
-import { createCheckoutSession, getStripeConfig, retrieveCheckoutSession } from "./stripe";
+import {
+  createCheckoutSession,
+  getStripeConfig,
+  getStripeWebhookSecret,
+  retrieveCheckoutSession,
+  verifyStripeWebhookEvent,
+} from "./stripe";
 import { stripePriceCents } from "../src/domain/billing";
 import {
   checkAllModelApis,
@@ -98,8 +110,9 @@ import {
 
 const PORT = Number(process.env.REDNOTE_PORT || 8787);
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
-const SUB_PERIOD_MS = 30 * 24 * 60 * 60 * 1000; // 订阅周期 30 天（支付回调基线）
 const VALID_PLANS: Plan[] = ["free", "pro", "team"];
+const MAX_JSON_BYTES = 20 * 1024 * 1024; // 20MB（兼容高清缩略图与多图资产同步，防 OOM）
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const adminTokens = new Set<string>();
@@ -124,7 +137,7 @@ const MIME: Record<string, string> = {
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
 };
 
@@ -205,17 +218,83 @@ function isAllowedImageUrl(urlStr: string): boolean {
   }
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  let body = "";
-  for await (const chunk of req) {
-    body += chunk;
+const verifyFailStore = new Map<string, number>();
+
+function recordVerifyFailure(email: string): void {
+  const key = email.toLowerCase();
+  const next = (verifyFailStore.get(key) ?? 0) + 1;
+  if (next >= 5) {
+    // 连续输错 5 次立即作废验证码，防止 6 位数字枚举
+    deleteVerificationCode(key);
+    verifyFailStore.delete(key);
+  } else {
+    verifyFailStore.set(key, next);
   }
+}
+
+function clearVerifyFailures(email: string): void {
+  verifyFailStore.delete(email.toLowerCase());
+}
+
+/** 并发积分预占：避免同一用户并发请求绕过额度校验，同时保证失败不扣分。 */
+const inFlightCredits = new Map<number, number>();
+
+function reserveUserCredits(user: UserRow, amount: number): boolean {
+  if (amount <= 0) return true;
+  const reserved = inFlightCredits.get(user.id) ?? 0;
+  if (getUserRemaining(user) - reserved < amount) {
+    return false;
+  }
+  inFlightCredits.set(user.id, Math.round((reserved + amount) * 10) / 10);
+  return true;
+}
+
+function releaseUserCredits(userId: number, amount: number): void {
+  if (amount <= 0) return;
+  const cur = inFlightCredits.get(userId) ?? 0;
+  const next = Math.max(0, Math.round((cur - amount) * 10) / 10);
+  if (next <= 0) inFlightCredits.delete(userId);
+  else inFlightCredits.set(userId, next);
+}
+
+function resolveAppOrigin(req: IncomingMessage): string {
+  const configured = process.env.APP_ORIGIN?.trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  const rawProto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
+  const proto = rawProto === "https" ? "https" : "http";
+  const rawHost = String(req.headers.host || `localhost:${PORT}`).trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost) ? rawHost : `localhost:${PORT}`;
+  return `${proto}://${safeHost}`;
+}
+
+async function readRawBody(
+  req: IncomingMessage,
+  maxBytes: number = MAX_JSON_BYTES,
+): Promise<string> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw Object.assign(new Error("请求体过大"), { status: 413 });
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJson(
+  req: IncomingMessage,
+  maxBytes: number = MAX_JSON_BYTES,
+): Promise<Record<string, unknown>> {
+  const body = await readRawBody(req, maxBytes);
   if (!body.trim()) return {};
   try {
     const parsed = JSON.parse(body);
     return typeof parsed === "object" && parsed !== null ? parsed : {};
   } catch {
-    throw new Error("无效的 JSON 请求体");
+    throw Object.assign(new Error("无效的 JSON 请求体"), { status: 400 });
   }
 }
 
@@ -293,6 +372,14 @@ function authUser(req: IncomingMessage): UserRow {
   const user = findUserById(session.user_id);
   if (!user) throw Object.assign(new Error("用户不存在"), { status: 401 });
   return ensureActivePlan(user);
+}
+
+function optionalAuthUser(req: IncomingMessage): UserRow | null {
+  try {
+    return authUser(req);
+  } catch {
+    return null;
+  }
 }
 
 function authAdmin(req: IncomingMessage): boolean {
@@ -625,8 +712,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         "register",
       );
       if (!codeCheck.ok) {
+        recordVerifyFailure(parsed.email);
         return sendError(res, 400, codeCheck.error);
       }
+      clearVerifyFailures(parsed.email);
       deleteVerificationCode(parsed.email);
       const { salt, hash } = hashPassword(String(body.password ?? ""));
       const user = createUser(parsed.email, hash, salt);
@@ -683,17 +772,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, `验证码发送过于频繁，请 ${waitSec} 秒后再试`);
       }
 
-      // 生成 6 位随机数字验证码（有效期 10 分钟）
-      const code = String(Math.floor(100000 + Math.random() * 900000));
+      // 生成 6 位密码学随机数字验证码（有效期 10 分钟）
+      const code = generateVerificationCode();
       saveVerificationCode(email, code, Date.now() + 10 * 60 * 1000, type);
+      clearVerifyFailures(email);
 
-      // 通过 support@followaigc.com 真实邮件通道（Resend / Cloud-Mail / SMTP / 开发测试控制台）分发
+      // 通过 support@followaigc.com 真实邮件通道分发
       const mailResult = await sendVerificationEmail(email, code, type);
+
+      if (IS_PRODUCTION && mailResult.provider === "dev-mock") {
+        deleteVerificationCode(email);
+        return sendError(res, 503, "邮件投递服务暂不可用，请稍后重试或联系管理员");
+      }
 
       send(res, 200, {
         ok: true,
         provider: mailResult.provider,
-        code: mailResult.devCode, // 仅在 dev-mock 模拟模式下返回，便于本地及无外网环境即时体验填入
+        ...(IS_PRODUCTION ? {} : { code: mailResult.devCode }),
         message:
           mailResult.provider === "dev-mock"
             ? "验证码已生成（模拟环境已在服务端控制台输出）"
@@ -702,76 +797,48 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
-    if (method === "POST" && pathname === "/api/auth/forgot-password") {
-      const body = await readJson(req);
-      const email = String(body.email ?? "").trim().toLowerCase();
-      if (!email || !email.includes("@")) {
-        return sendError(res, 400, "请输入有效的邮箱地址");
-      }
-      const user = findUserByEmail(email);
-      if (!user) {
-        return sendError(res, 404, "该邮箱尚未注册，请核对邮箱或直接点击「注册」");
-      }
-      const token = newToken();
-      createPasswordReset(token, user.id, Date.now() + 15 * 60 * 1000);
-      send(res, 200, {
-        ok: true,
-        token,
-        message: "账号验证通过，请设置新密码",
-      });
-      return;
-    }
-
     if (method === "POST" && pathname === "/api/auth/reset-password") {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`reset:${ip}`, 20, 5 * 60 * 1000)) {
+        return sendError(res, 429, "密码重置尝试过于频繁，请 5 分钟后再试");
+      }
       const body = await readJson(req);
       const email = String(body.email ?? "").trim().toLowerCase();
       const code = String(body.code ?? "").trim();
-      const token = String(body.token ?? "").trim();
       const newPassword = String(body.newPassword ?? "");
+      if (!isValidEmail(email)) {
+        return sendError(res, 400, "请输入有效的邮箱地址");
+      }
       if (newPassword.length < 6) {
         return sendError(res, 400, "新密码至少 6 位");
       }
-
-      let targetUserId: number | null = null;
-
-      if (code && email) {
-        const codeCheck = verifyCodeRecord(findVerificationCode(email), code, "reset");
-        if (!codeCheck.ok) {
-          return sendError(res, 400, codeCheck.error);
-        }
-        const user = findUserByEmail(email);
-        if (!user) {
-          return sendError(res, 404, "该邮箱对应用户不存在");
-        }
-        targetUserId = user.id;
-        deleteVerificationCode(email);
-      } else if (token) {
-        const reset = findPasswordReset(token);
-        if (!reset || reset.expires_at < Date.now()) {
-          return sendError(res, 400, "重置凭证已过期或不存在，请重新提交找回申请");
-        }
-        targetUserId = reset.user_id;
-        deletePasswordReset(token);
-      } else {
-        return sendError(res, 400, "请提供 6 位验证码或重置凭证");
+      if (!code) {
+        return sendError(res, 400, "请提供 6 位邮箱验证码");
       }
+
+      const codeCheck = verifyCodeRecord(findVerificationCode(email), code, "reset");
+      if (!codeCheck.ok) {
+        recordVerifyFailure(email);
+        return sendError(res, 400, codeCheck.error);
+      }
+      const user = findUserByEmail(email);
+      if (!user) {
+        return sendError(res, 404, "该邮箱对应用户不存在");
+      }
+      clearVerifyFailures(email);
+      deleteVerificationCode(email);
 
       const { salt, hash } = hashPassword(newPassword);
-      updateUserPassword(targetUserId, hash, salt);
+      updateUserPassword(user.id, hash, salt);
 
-      const user = findUserById(targetUserId);
-      if (user) {
-        const fresh = ensureActivePlan(user);
-        const sessionToken = startSession(fresh.id);
-        send(res, 200, {
-          ok: true,
-          token: sessionToken,
-          user: userPayload(fresh),
-          message: "密码重置成功，已自动为你登录",
-        });
-        return;
-      }
-      send(res, 200, { ok: true, message: "密码重置成功，请使用新密码登录" });
+      const fresh = ensureActivePlan(findUserById(user.id) ?? user);
+      const sessionToken = startSession(fresh.id);
+      send(res, 200, {
+        ok: true,
+        token: sessionToken,
+        user: userPayload(fresh),
+        message: "密码重置成功，已自动为你登录",
+      });
       return;
     }
 
@@ -812,12 +879,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      const requiredCredits = FEATURE_CREDITS.topics; // 10 积分
-      if (getUserRemaining(user) < requiredCredits) {
+      const requiredCredits = FEATURE_CREDITS.topics; // 5 积分
+      if (!reserveUserCredits(user, requiredCredits)) {
         return sendError(res, 402, `积分不足（生成选题需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
-      const body = await readJson(req);
       try {
+        const body = await readJson(req);
         const provider = new PoolProvider(plan, body.model);
         const profile = (body.profile ?? {}) as never;
         const goal = body.goal as never;
@@ -827,6 +894,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         send(res, 200, { topics, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
       } catch (err) {
         sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+      } finally {
+        releaseUserCredits(user.id, requiredCredits);
       }
       return;
     }
@@ -837,12 +906,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      const requiredCredits = FEATURE_CREDITS.writer; // 20 积分
-      if (getUserRemaining(user) < requiredCredits) {
+      const requiredCredits = FEATURE_CREDITS.writer; // 15 积分
+      if (!reserveUserCredits(user, requiredCredits)) {
         return sendError(res, 402, `积分不足（生成笔记成稿需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
-      const body = await readJson(req);
       try {
+        const body = await readJson(req);
         const provider = new PoolProvider(plan, body.model);
         const profile = (body.profile ?? {}) as never;
         const goal = body.goal as never;
@@ -852,8 +921,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           rawCase && typeof rawCase === "object"
             ? (rawCase as CaseTemplate)
             : undefined;
-        let note;
-        note = await provider.generateNote(
+        const note = await provider.generateNote(
           profile,
           goal,
           topicTitle,
@@ -863,6 +931,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         send(res, 200, { note, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
       } catch (err) {
         sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+      } finally {
+        releaseUserCredits(user.id, requiredCredits);
       }
       return;
     }
@@ -874,11 +944,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 429, "生成请求过于频繁，请稍候再试");
       }
       const plan = user.plan as Plan;
-      const requiredCredits = FEATURE_CREDITS.writer; // 20 积分
-      if (getUserRemaining(user) < requiredCredits) {
+      const requiredCredits = FEATURE_CREDITS.writer; // 15 积分
+      if (!reserveUserCredits(user, requiredCredits)) {
         return sendError(res, 402, `积分不足（生成笔记成稿需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
-      const body = await readJson(req);
+
+      let body: Record<string, unknown>;
+      try {
+        body = await readJson(req);
+      } catch (err) {
+        releaseUserCredits(user.id, requiredCredits);
+        throw err;
+      }
+
       const provider = new PoolProvider(plan, body.model);
       const profile = (body.profile ?? {}) as never;
       const goal = body.goal as never;
@@ -897,8 +975,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       });
 
       try {
-        let note;
-        note = await provider.generateNote(
+        const note = await provider.generateNote(
           profile,
           goal,
           topicTitle,
@@ -929,6 +1006,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           })}\n\n`,
         );
         res.end();
+      } finally {
+        releaseUserCredits(user.id, requiredCredits);
       }
       return;
     }
@@ -936,33 +1015,42 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // 批量生成（Pro 能力）：一次生成 N 篇完整笔记
     if (method === "POST" && pathname === "/api/generate/batch") {
       const user = authUser(req);
+      if (!checkRateLimit(`gen:${user.id}`, 30, 60 * 1000)) {
+        return sendError(res, 429, "批量生成请求过于频繁，请稍候再试");
+      }
       const plan = user.plan as Plan;
       if (!hasCapability(plan, "content.batch")) {
         return sendError(res, 403, "批量生成是 Pro 功能，请升级套餐");
       }
-      const body = await readJson(req);
-      const provider = new PoolProvider(plan, body.model);
-      const profile = (body.profile ?? {}) as never;
-      const goal = body.goal as never;
-      const count = Math.min(Math.max(Number(body.count ?? 7), 1), 7);
-      const rawCase = body.caseTemplate;
-      const caseTemplate =
-        rawCase && typeof rawCase === "object"
-          ? (rawCase as CaseTemplate)
-          : undefined;
-      const requiredCredits = FEATURE_CREDITS.writer_batch; // 120 积分
-      if (getUserRemaining(user) < requiredCredits) {
+      const requiredCredits = FEATURE_CREDITS.writer_batch; // 90 积分
+      if (!reserveUserCredits(user, requiredCredits)) {
         return sendError(res, 402, `积分不足（批量生成一周需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
-      const topics = await provider.generateTopics(profile, goal, count);
-      const notes = [];
-      for (const t of topics) {
-        notes.push(
-          await provider.generateNote(profile, goal, t, caseTemplate),
-        );
+      try {
+        const body = await readJson(req);
+        const provider = new PoolProvider(plan, body.model);
+        const profile = (body.profile ?? {}) as never;
+        const goal = body.goal as never;
+        const count = Math.min(Math.max(Number(body.count ?? 7), 1), 7);
+        const rawCase = body.caseTemplate;
+        const caseTemplate =
+          rawCase && typeof rawCase === "object"
+            ? (rawCase as CaseTemplate)
+            : undefined;
+        const topics = await provider.generateTopics(profile, goal, count);
+        const notes = [];
+        for (const t of topics) {
+          notes.push(
+            await provider.generateNote(profile, goal, t, caseTemplate),
+          );
+        }
+        incrementGenerateCount(user.id, requiredCredits);
+        send(res, 200, { notes, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
+      } catch (err) {
+        sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+      } finally {
+        releaseUserCredits(user.id, requiredCredits);
       }
-      incrementGenerateCount(user.id, requiredCredits);
-      send(res, 200, { notes, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
       return;
     }
 
@@ -1000,8 +1088,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (method === "POST" && pathname === "/api/xhs/my-notes/qr") {
       const user = authUser(req);
       try {
-        const qrCode = await getCreatorLoginQr(user.id);
-        send(res, 200, { qrCode });
+        const result = await getCreatorLoginQr(user.id);
+        send(res, 200, result);
       } catch (err) {
         const message = err instanceof Error ? err.message : "二维码获取失败";
         sendError(
@@ -1011,6 +1099,116 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
             ? "创作者中心登录页加载异常，请点击重试"
             : message,
         );
+      }
+      return;
+    }
+
+    // 笔记灵感：优先返回已同步的创作者官方话题；未连接时自动回退至热榜实时提炼话题（免扫码）
+    if (method === "GET" && pathname === "/api/xhs/inspiration") {
+      const user = optionalAuthUser(req);
+      if (user) {
+        const connected = await checkCreatorLoginStatus(user.id).catch(() => false);
+        const cached = listCreatorInspirations(user.id);
+        if (cached.items.length > 0) {
+          send(res, 200, {
+            items: cached.items,
+            connected,
+            updatedAt: cached.updatedAt,
+            source: "creator",
+          });
+          return;
+        }
+        const shared = listCreatorInspirations(0);
+        if (shared.items.length > 0) {
+          send(res, 200, {
+            items: shared.items,
+            connected,
+            updatedAt: shared.updatedAt,
+            source: "shared",
+          });
+          return;
+        }
+        const hot = getHotPostInspirations();
+        send(res, 200, {
+          items: hot.items,
+          connected,
+          updatedAt: hot.updatedAt,
+          source: hot.items.length > 0 ? "hotposts" : "builtin",
+        });
+        return;
+      }
+
+      const shared = listCreatorInspirations(0);
+      if (shared.items.length > 0) {
+        send(res, 200, {
+          items: shared.items,
+          connected: false,
+          updatedAt: shared.updatedAt,
+          source: "shared",
+        });
+        return;
+      }
+      const hot = getHotPostInspirations();
+      send(res, 200, {
+        items: hot.items,
+        connected: false,
+        updatedAt: hot.updatedAt,
+        source: hot.items.length > 0 ? "hotposts" : "builtin",
+      });
+      return;
+    }
+
+    // 笔记灵感：免个人扫码，基于全站热榜刷新热门话题与主题
+    if (method === "POST" && pathname === "/api/xhs/inspiration/refresh-hot") {
+      const current = getHotPostInspirations();
+      const stale = !current.updatedAt || Date.now() - current.updatedAt > 2 * 60_000;
+      if (stale || current.items.length === 0) {
+        try {
+          await syncHotPosts();
+        } catch (err) {
+          if (current.items.length === 0) {
+            const message = err instanceof Error ? err.message : "热榜热门话题采集失败";
+            return sendError(res, 409, message);
+          }
+        }
+      }
+      const latest = getHotPostInspirations();
+      send(res, 200, {
+        items: latest.items,
+        connected: false,
+        updatedAt: latest.updatedAt,
+        source: latest.items.length > 0 ? "hotposts" : "builtin",
+      });
+      return;
+    }
+
+    // 笔记灵感：从创作者中心实时抓取官方热门话题与活动并落库
+    if (method === "POST" && pathname === "/api/xhs/inspiration/sync") {
+      const user = authUser(req);
+      try {
+        const items = await collectCreatorInspirations(user.id);
+        const updatedAt = replaceCreatorInspirations(user.id, items);
+        send(res, 200, {
+          items,
+          connected: true,
+          updatedAt,
+          source: "creator",
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "官方话题同步失败";
+        if (message.includes("NEED_CONNECT")) {
+          send(res, 200, {
+            items: [],
+            connected: false,
+            updatedAt: null,
+            source: "builtin",
+            message: "请先扫码连接你的小红书创作者中心",
+          });
+        } else if (/Page crashed|Target closed|Session closed|Browser has been closed/i.test(message)) {
+          sendError(res, 409, "创作者中心页面加载异常，请点击重试");
+        } else {
+          sendError(res, 409, message);
+        }
       }
       return;
     }
@@ -1112,9 +1310,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const engine = getToolMeta(toolId).engine;
       const isAiTool = engine === "ai" || engine === "free+ai";
       const requiredCredits = isAiTool ? getFeatureCreditAmount(toolId) : 0;
-      if (isAiTool && getUserRemaining(user) < requiredCredits) {
-        return sendError(res, 402, `积分不足（本次调用需 ${requiredCredits} 积分），请升级套餐或补充积分`);
-      }
       let call: ToolCall;
       try {
         call = parseToolCall(toolId, body.input);
@@ -1122,6 +1317,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 400, err instanceof Error ? err.message : "无效的工具输入");
       }
       if (isAiTool) {
+        if (!reserveUserCredits(user, requiredCredits)) {
+          return sendError(res, 402, `积分不足（本次调用需 ${requiredCredits} 积分），请升级套餐或补充积分`);
+        }
         try {
           const provider = new PoolProvider(plan, body.model);
           const result = await provider.runTool(call);
@@ -1129,6 +1327,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           send(res, 200, { result, creditsDeducted: requiredCredits, usage: userPayload(findUserById(user.id)!) });
         } catch (err) {
           sendError(res, 503, `无法生成：${err instanceof Error ? err.message : "AI 服务不可用"}`);
+        } finally {
+          releaseUserCredits(user.id, requiredCredits);
         }
       } else {
         const result = await LOCAL_PROVIDER.runTool(call);
@@ -1157,11 +1357,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         return sendError(res, 400, "标题或正文内容不能为空");
       }
 
+      const resolvedTitle = caseDomain.resolveExtractedCaseName(title, content, categoryLabel);
+
       const plan = user.plan as Plan;
-      if (plan === "free" || getPoolModels().length === 0) {
-        // 免费版或未配置官方模型：降级使用本地确定性拆解
+      if (getPoolModels().length === 0) {
+        // 未配置官方模型：降级使用本地确定性拆解（不扣积分）
         const extracted = caseDomain.extractCaseLocal({
-          title: title || content.slice(0, 30),
+          title: resolvedTitle,
           body: content,
           categoryLabel,
           heatScore,
@@ -1170,12 +1372,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           sourceNoteId,
           sourceCategory,
         });
-        send(res, 200, { caseTemplate: extracted });
+        send(res, 200, { caseTemplate: extracted, creditsDeducted: 0 });
         return;
       }
 
-      const requiredCredits = FEATURE_CREDITS.case_extract; // 10 积分
-      if (getUserRemaining(user) < requiredCredits) {
+      const requiredCredits = FEATURE_CREDITS.case_extract; // 5 积分
+      if (!reserveUserCredits(user, requiredCredits)) {
         return sendError(res, 402, `积分不足（案例结构拆解需 ${requiredCredits} 积分），请升级套餐或补充积分`);
       }
 
@@ -1183,8 +1385,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         const EXTRACT_SYSTEM = `你是小红书内容爆款结构拆解专家。请深度分析提供的小红书笔记，提炼出可复用的文案骨架模板。
 只输出严格合法的 JSON，不要输出任何其它字符或 Markdown 代码块以外的内容：
 {
-  "name": "结构命名（如：痛点反转型/平价避坑型/保姆级干货型，4-8字）",
-  "description": "一句话说明这个结构的核心逻辑与适用场景",
+  "description": "一句话说明这个结构的核心逻辑与适用场景（可点明结构类型，如痛点反转型/平价避坑型/保姆级干货型）",
   "hook": "黄金3秒开头钩子模板，必须包含 {product} 或 {audience} 占位符",
   "outline": ["· 步骤一：...", "· 步骤二：...", "· 步骤三：...", "· 步骤四：..."],
   "writingTips": "针对该结构的写作与语气技巧（如口语化、短句交错、评论区互动话术）",
@@ -1200,7 +1401,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
         const provider = new PoolProvider(plan, undefined);
         const chatPrompt = `请拆解这篇小红书笔记：
-【标题】：${title}
+【标题】：${resolvedTitle}
 【正文/描述】：${content || "（无详细正文，请依据爆款标题与赛道属性进行深度骨架提炼）"}
 【分类赛道】：${categoryLabel}`;
 
@@ -1210,7 +1411,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         ]);
         const jsonHelper = await import("../src/providers/json");
         const parsed = jsonHelper.extractJson(rawResult) as Record<string, unknown> | null;
-        if (!parsed || !parsed.name || !parsed.hook) {
+        if (!parsed || !parsed.hook) {
           throw new Error("模型返回结构不完整");
         }
 
@@ -1218,9 +1419,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         const goalsArr = jsonHelper.asStringArray(parsed.goals);
         const generatedCase: CaseTemplate = {
           id: `extracted-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          name: String(parsed.name).trim(),
+          name: resolvedTitle,
           description: String(parsed.description || "爆款结构提炼").trim(),
-          exampleTitle: title || "爆款示例",
+          exampleTitle: resolvedTitle,
           track: categoryLabel,
           hook: String(parsed.hook).trim(),
           outline: outlineArr.length > 0 ? outlineArr : ["· 步骤一：痛点引入", "· 步骤二：核心解法", "· 步骤三：行动建议"],
@@ -1231,7 +1432,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           goals: (goalsArr.length > 0 ? goalsArr : ["种草"]) as any,
           heat: Math.min(100, Math.max(70, Math.round(heatScore > 1000 ? 90 + Math.log10(heatScore) : heatScore))),
           builtin: false,
-          sourceTitle: title,
+          sourceTitle: resolvedTitle,
           sourceUrl: sourceUrl || undefined,
           sourceAuthor: authorName,
           sourceHeat: heatScore,
@@ -1240,12 +1441,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         };
 
         incrementGenerateCount(user.id, requiredCredits);
-        send(res, 200, { caseTemplate: generatedCase });
+        send(res, 200, {
+          caseTemplate: generatedCase,
+          creditsDeducted: requiredCredits,
+          usage: userPayload(findUserById(user.id)!),
+        });
         return;
-      } catch (extractErr) {
-        // 大模型提取失败时无缝降级为本地规则提炼，保证业务不中断
+      } catch (_extractErr) {
+        // 大模型提取失败时无缝降级为本地规则提炼，保证业务不中断（不扣积分）
         const fallback = caseDomain.extractCaseLocal({
-          title: title || content.slice(0, 30),
+          title: resolvedTitle,
           body: content,
           categoryLabel,
           heatScore,
@@ -1254,16 +1459,46 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           sourceNoteId,
           sourceCategory,
         });
-        send(res, 200, { caseTemplate: fallback });
+        send(res, 200, { caseTemplate: fallback, creditsDeducted: 0 });
         return;
+      } finally {
+        releaseUserCredits(user.id, requiredCredits);
       }
     }
 
-    // 创建订单（真实环境：对接支付下单，返回支付链接与通道参数）
-    // 创建订单（对接支付下单，返回支付链接与通道参数）
-    // Stripe Checkout：配置真实密钥时直连 Stripe 托管收银台，未配置时提供沙箱通道（避免使用与演示卡死）
+    // ---- Stripe 正式支付接入（Checkout 创建 → 回跳核验 → Webhook 异步兜底） ----
+    function fulfillStripeOrder(
+      orderId: string,
+      tradeNo: string,
+      periodRaw: string,
+    ): { alreadyPaid: boolean; userId: number } {
+      const order = findOrder(orderId);
+      if (!order) {
+        throw Object.assign(new Error("订单不存在"), { status: 404 });
+      }
+      if (order.status === "paid") {
+        return { alreadyPaid: true, userId: order.user_id };
+      }
+      markOrderPaidWithTradeNo(order.id, tradeNo);
+      const months = getPeriod(isBillingPeriod(periodRaw) ? periodRaw : "monthly").months;
+      const oldSub = latestActiveSubscription(order.user_id);
+      const now = Date.now();
+      if (oldSub && oldSub.plan === order.plan) {
+        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), months));
+      } else {
+        if (oldSub) expireSubscription(oldSub.id);
+        createSubscription(order.user_id, order.plan, expiresFrom(now, months));
+      }
+      setUserPlan(order.user_id, order.plan);
+      setGenerateCount(order.user_id, 0);
+      return { alreadyPaid: false, userId: order.user_id };
+    }
+
     if (method === "POST" && pathname === "/api/billing/stripe/checkout") {
       const stripe = getStripeConfig();
+      if (!stripe) {
+        return sendError(res, 503, "Stripe 支付尚未配置（缺少有效 STRIPE_SECRET_KEY），请联系管理员");
+      }
       const user = authUser(req);
       const body = await readJson(req);
       const plan = String(body.plan ?? "") as Plan;
@@ -1277,268 +1512,108 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       const orderId = newOrderId();
       const amount = stripePriceCents(period);
       const expireAt = Date.now() + 30 * 60 * 1000;
-      const isLive = !!stripe && (stripe.secretKey.startsWith("sk_live_") || stripe.secretKey.startsWith("sk_test_"));
-      createOrderWithDetails(orderId, user.id, plan, amount, "USD", isLive ? "stripe" : "stripe_sandbox", expireAt);
-      const proto = String(req.headers["x-forwarded-proto"] || "http");
-      const origin = `${proto}://${req.headers.host || "localhost:8787"}`;
+      createOrderWithDetails(orderId, user.id, plan, amount, "USD", "stripe", expireAt);
+      cancelExpiredOrders();
 
-      if (!isLive) {
-        // 沙箱模式：免配 Stripe 密钥即可无缝完成订阅闭环体验
-        const mockSessionId = `cs_sandbox_${orderId}_${period}`;
-        send(res, 200, {
+      const origin = resolveAppOrigin(req);
+      try {
+        const session = await createCheckoutSession({
+          secretKey: stripe.secretKey,
+          productName: `薯光 Pro · ${getPeriod(period).label}`,
+          amountCents: amount,
           orderId,
-          sessionId: mockSessionId,
-          url: `${origin}/?stripe_success=1&session_id=${mockSessionId}`,
-          sandbox: true,
+          userId: user.id,
+          customerEmail: user.email,
+          plan,
+          period,
+          successUrl: `${origin}/?stripe_success=1&session_id={CHECKOUT_SESSION_ID}`,
+          cancelUrl: `${origin}/?stripe_cancel=1`,
         });
-        return;
+        send(res, 200, { orderId, sessionId: session.id, url: session.url });
+      } catch (err) {
+        sendError(
+          res,
+          502,
+          `Stripe 收银台创建失败：${err instanceof Error ? err.message : "上游异常"}`,
+        );
       }
-
-      const session = await createCheckoutSession({
-        secretKey: stripe.secretKey,
-        productName: `薯光 Pro · ${getPeriod(period).label}`,
-        amountCents: amount,
-        orderId,
-        userId: user.id,
-        plan,
-        period,
-        successUrl: `${origin}/?stripe_success=1&session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${origin}/`,
-      });
-      send(res, 200, { orderId, sessionId: session.id, url: session.url });
       return;
     }
 
-    // Stripe 回跳验证：前端从 success_url 返回后调用，服务端查会话并履约（幂等）
-    const stripeVerifyMatch = pathname.match(/^\/api\/billing\/stripe\/verify$/);
-    if (method === "POST" && stripeVerifyMatch) {
+    // Stripe 回跳验证：前端从 success_url 返回后调用，服务端查 Stripe 会话并履约（幂等）
+    if (method === "POST" && pathname === "/api/billing/stripe/verify") {
+      const stripe = getStripeConfig();
+      if (!stripe) {
+        return sendError(res, 503, "Stripe 支付尚未配置，请联系管理员");
+      }
       const user = authUser(req);
       const body = await readJson(req);
       const sessionId = String(body.sessionId ?? "").trim();
-      if (!sessionId) return sendError(res, 400, "缺少 sessionId");
-
-      if (sessionId.startsWith("cs_sandbox_")) {
-        // 沙箱支付直接履约
-        const parts = sessionId.split("_");
-        const orderId = parts[2] || "";
-        const period = parts[3] || "monthly";
-        const order = orderId ? findOrder(orderId) : undefined;
-        if (!order || order.user_id !== user.id) {
-          return sendError(res, 404, "订单不存在或会话归属校验失败");
-        }
-        if (order.status === "paid") {
-          return send(res, 200, { user: userPayload(findUserById(user.id)!), alreadyPaid: true });
-        }
-        markOrderPaidWithTradeNo(order.id, `stripe_${sessionId}`);
-        const months = getPeriod(isBillingPeriod(period) ? period : "monthly").months;
-        const oldSub = latestActiveSubscription(order.user_id);
-        const now = Date.now();
-        if (oldSub && oldSub.plan === order.plan) {
-          extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), months));
-        } else {
-          if (oldSub) expireSubscription(oldSub.id);
-          createSubscription(order.user_id, order.plan, expiresFrom(now, months));
-        }
-        setUserPlan(order.user_id, order.plan);
-        setGenerateCount(order.user_id, 0);
-        send(res, 200, {
-          user: userPayload(findUserById(user.id)!),
-          orderId: order.id,
-          message: "沙箱支付验证通过，已成功开通 Pro 专业版！",
-        });
-        return;
+      if (!sessionId || !/^cs_(?:live|test)_[a-zA-Z0-9_]+$/.test(sessionId)) {
+        return sendError(res, 400, "无效的 Stripe 会话 ID");
       }
-
-      const stripe = getStripeConfig();
-      if (!stripe) {
-        return sendError(res, 501, "Stripe 支付尚未配置（缺少 STRIPE_SECRET_KEY），请联系管理员");
+      let session;
+      try {
+        session = await retrieveCheckoutSession(stripe.secretKey, sessionId);
+      } catch (err) {
+        return sendError(
+          res,
+          502,
+          `Stripe 会话查询失败：${err instanceof Error ? err.message : "上游异常"}`,
+        );
       }
-      const session = await retrieveCheckoutSession(stripe.secretKey, sessionId);
       if (session.userId !== user.id) {
         return sendError(res, 403, "会话归属校验失败");
       }
       const order = session.orderId ? findOrder(session.orderId) : undefined;
-      if (!order) return sendError(res, 404, "订单不存在");
+      if (!order || order.user_id !== user.id) {
+        return sendError(res, 404, "订单不存在");
+      }
       if (order.status === "paid") {
         return send(res, 200, { user: userPayload(findUserById(user.id)!), alreadyPaid: true });
       }
       if (session.paymentStatus !== "paid") {
         return sendError(res, 402, "Stripe 会话尚未支付完成");
       }
-      // 履约：订阅按周期顺延（1/3/12 个月）
-      markOrderPaidWithTradeNo(order.id, `stripe_${session.id}`);
-      const months = getPeriod(session.period && isBillingPeriod(session.period) ? session.period : "monthly").months;
-      const oldSub = latestActiveSubscription(order.user_id);
-      const now = Date.now();
-      if (oldSub && oldSub.plan === order.plan) {
-        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), months));
-      } else {
-        if (oldSub) expireSubscription(oldSub.id);
-        createSubscription(order.user_id, order.plan, expiresFrom(now, months));
+      if (session.currency !== "usd" || session.amountTotal < order.amount) {
+        return sendError(res, 400, "Stripe 支付金额或币种校验不匹配");
       }
-      setUserPlan(order.user_id, order.plan);
-      setGenerateCount(order.user_id, 0);
+      fulfillStripeOrder(order.id, `stripe_${session.id}`, session.period);
       send(res, 200, { user: userPayload(findUserById(user.id)!), message: "Stripe 支付成功，订阅已开通" });
       return;
     }
 
-    if (method === "POST" && pathname === "/api/billing/checkout") {
-      const user = authUser(req);
-      const body = await readJson(req);
-      const plan = String(body.plan ?? "") as Plan;
-      if (!isPurchasablePlan(plan)) {
-        return sendError(res, 400, "该套餐暂不支持购买");
+    // Stripe Webhook 异步通知（需配置 STRIPE_WEBHOOK_SECRET 验签，防未回跳丢单）
+    if (method === "POST" && pathname === "/api/billing/stripe/webhook") {
+      const webhookSecret = getStripeWebhookSecret();
+      if (!webhookSecret) {
+        return sendError(res, 501, "未配置 STRIPE_WEBHOOK_SECRET");
       }
-      const period = String(body.period ?? "monthly");
-      if (!isBillingPeriod(period)) {
-        return sendError(res, 400, "无效的订阅周期");
+      const rawBody = await readRawBody(req, 1024 * 1024);
+      const sig = String(req.headers["stripe-signature"] ?? "");
+      let event;
+      try {
+        event = verifyStripeWebhookEvent(rawBody, sig, webhookSecret);
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : "Webhook 验签失败");
       }
-      const channel = String(body.channel ?? "wechat");
-      const orderId = newOrderId();
-      const amount = getPeriod(period).priceCents;
-      const expireAt = Date.now() + 30 * 60 * 1000;
-      createOrderWithDetails(orderId, user.id, plan, amount, "CNY", channel, expireAt);
-      cancelExpiredOrders();
-      send(res, 200, {
-        orderId,
-        amount,
-        currency: "CNY",
-        status: "pending",
-        channel,
-        expireAt,
-        message: "订单创建成功",
-      });
-      return;
-    }
-
-    // 生成收银台支付二维码 / 调起参数（微信支付 / 支付宝 / 沙箱）
-    if (method === "POST" && pathname === "/api/billing/create-pay") {
-      const user = authUser(req);
-      const body = await readJson(req);
-      const orderId = String(body.orderId ?? "");
-      const channel = String(body.channel ?? "wechat");
-      const order = findOrder(orderId);
-      if (!order || order.user_id !== user.id) {
-        return sendError(res, 404, "订单不存在");
+      if (event.type === "checkout.session.completed") {
+        const obj = event.data.object;
+        const meta = (obj.metadata ?? {}) as Record<string, string>;
+        const orderId = String(meta.orderId ?? obj.client_reference_id ?? "");
+        const sessionId = String(obj.id ?? "");
+        const paymentStatus = String(obj.payment_status ?? "");
+        const currency = String(obj.currency ?? "usd").toLowerCase();
+        const amountTotal = Number(obj.amount_total ?? 0);
+        const period = String(meta.period ?? "monthly");
+        if (orderId && paymentStatus === "paid") {
+          const order = findOrder(orderId);
+          if (order && currency === "usd" && amountTotal >= order.amount) {
+            fulfillStripeOrder(order.id, `stripe_${sessionId}`, period);
+          }
+        }
       }
-      if (order.status === "paid") {
-        return sendError(res, 409, "订单已支付");
-      }
-      if (order.status === "expired" || (order.expire_at && order.expire_at < Date.now())) {
-        return sendError(res, 400, "订单已超时失效，请重新发起下单");
-      }
-
-      const qrCodeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220"><rect width="220" height="220" fill="#ffffff"/><rect x="15" y="15" width="190" height="190" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/><text x="110" y="65" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="14" font-weight="700" text-anchor="middle" fill="#0f172a">${channel === "alipay" ? "支付宝安全扫码" : "微信安全扫码"}</text><text x="110" y="105" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="24" font-weight="900" text-anchor="middle" fill="#e11d48">¥${(order.amount / 100).toFixed(2)}</text><text x="110" y="145" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="11" text-anchor="middle" fill="#64748b">${order.id}</text><text x="110" y="175" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto" font-size="11" text-anchor="middle" fill="#94a3b8">支持扫码或下方模拟支付</text></svg>`;
-      const qrCodeUrl = `data:image/svg+xml;utf8,${encodeURIComponent(qrCodeSvg)}`;
-
-      send(res, 200, {
-        orderId,
-        amount: order.amount,
-        channel,
-        qrCodeUrl,
-        payUrl: `https://pay.rednote.studio/gateway/${orderId}?channel=${channel}`,
-        expireAt: order.expire_at,
-      });
-      return;
-    }
-
-    // 订单状态轮询（前端收银台扫码后轮询）
-    const orderQueryMatch = pathname.match(/^\/api\/billing\/orders\/([A-Z0-9-]+)$/);
-    if (method === "GET" && orderQueryMatch) {
-      const user = authUser(req);
-      const orderId = orderQueryMatch[1];
-      const order = findOrder(orderId);
-      if (!order || order.user_id !== user.id) {
-        return sendError(res, 404, "订单不存在");
-      }
-      send(res, 200, { order });
-      return;
-    }
-
-    // 支付网关 Webhook 异步回调（支持防重入与幂等履约）
-    if (method === "POST" && pathname === "/api/billing/webhook") {
-      const body = await readJson(req);
-      const orderId = String(body.orderId ?? "");
-      const tradeNo = String(body.tradeNo ?? ("TRD-" + newToken().slice(0, 12)));
-      const order = findOrder(orderId);
-      if (!order) return sendError(res, 404, "订单不存在");
-      if (order.status === "paid") {
-        return send(res, 200, { ok: true, message: "订单已完成履约，无需重复处理" });
-      }
-      markOrderPaidWithTradeNo(orderId, tradeNo);
-      const oldSub = latestActiveSubscription(order.user_id);
-      const periodMonths = 1;
-      const now = Date.now();
-      if (oldSub && oldSub.plan === order.plan) {
-        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), periodMonths));
-      } else {
-        if (oldSub) expireSubscription(oldSub.id);
-        createSubscription(order.user_id, order.plan, expiresFrom(now, periodMonths));
-      }
-      setUserPlan(order.user_id, order.plan);
-      setGenerateCount(order.user_id, 0);
-      send(res, 200, { ok: true, orderId, tradeNo, message: "Webhook 履约成功" });
-      return;
-    }
-
-    // 支付回调（真实环境：由支付网关 webhook 调用并验签）
-    if (method === "POST" && pathname === "/api/billing/pay") {
-      const user = authUser(req);
-      const body = await readJson(req);
-      const orderId = String(body.orderId ?? "");
-      const order = findOrder(orderId);
-      if (!order || order.user_id !== user.id) {
-        return sendError(res, 404, "订单不存在");
-      }
-      if (order.status === "paid") {
-        return sendError(res, 409, "订单已支付");
-      }
-      markOrderPaid(orderId);
-      const oldSub = latestActiveSubscription(user.id);
-      if (oldSub) expireSubscription(oldSub.id);
-      createSubscription(user.id, order.plan, Date.now() + SUB_PERIOD_MS);
-      setUserPlan(user.id, order.plan);
-      setGenerateCount(user.id, 0);
-      send(res, 200, {
-        user: userPayload(findUserById(user.id)!),
-        orderId,
-        message: "支付成功（演示），订阅已开通",
-      });
-      return;
-    }
-
-    // 订阅（模拟支付：点击即付费成功，未接支付 SDK）
-    if (method === "POST" && pathname === "/api/billing/subscribe") {
-      const user = authUser(req);
-      const body = await readJson(req);
-      const plan = String(body.plan ?? "") as Plan;
-      if (!isPurchasablePlan(plan)) {
-        return sendError(res, 400, "该套餐暂不支持购买");
-      }
-      const period = String(body.period ?? "monthly");
-      if (!isBillingPeriod(period)) {
-        return sendError(res, 400, "无效的订阅周期");
-      }
-      const orderId = newOrderId();
-      createOrder(orderId, user.id, plan, getPeriod(period).priceCents, "CNY");
-      markOrderPaid(orderId);
-      const oldSub = latestActiveSubscription(user.id);
-      const now = Date.now();
-      if (oldSub && oldSub.plan === plan) {
-        // 同套餐续费：从现有到期时间顺延，剩余天数不浪费
-        extendSubscription(oldSub.id, expiresFrom(Math.max(oldSub.expires_at, now), getPeriod(period).months));
-      } else {
-        if (oldSub) expireSubscription(oldSub.id);
-        createSubscription(user.id, plan, expiresFrom(now, getPeriod(period).months));
-      }
-      setUserPlan(user.id, plan);
-      setGenerateCount(user.id, 0);
-      send(res, 200, {
-        user: userPayload(findUserById(user.id)!),
-        orderId,
-        simulated: true,
-        message: "订阅已开通（模拟支付，未发生真实扣款）",
-      });
+      send(res, 200, { received: true });
       return;
     }
 
@@ -1633,8 +1708,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // ---- 管理后台 ----
 
     if (method === "POST" && pathname === "/api/admin/login") {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`admin-login:${ip}`, 15, 5 * 60 * 1000)) {
+        return sendError(res, 429, "管理登录尝试过于频繁，请 5 分钟后再试");
+      }
       const body = await readJson(req);
-      if (String(body.password ?? "") !== ADMIN_PASSWORD) {
+      if (!verifyAdminPassword(String(body.password ?? ""), ADMIN_PASSWORD)) {
         return sendError(res, 401, "管理密码错误");
       }
       const token = newToken();
@@ -1645,11 +1724,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
     if (method === "GET" && pathname === "/api/admin/stats") {
       if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      const rev = totalRevenueByCurrency();
       send(res, 200, {
         users: countUsers(),
         paidUsers: countPaidUsers(),
         orders: countOrders(),
         revenue: totalRevenue(),
+        revenueUsd: rev.usd,
+        revenueCny: rev.cny,
       });
       return;
     }
@@ -1723,6 +1805,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
 
+    if (method === "POST" && pathname === "/api/admin/inspiration/sync") {
+      if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
+      try {
+        const items = await collectCreatorInspirations();
+        const updatedAt = replaceCreatorInspirations(0, items);
+        send(res, 200, { ok: true, count: items.length, updatedAt });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "官方话题同步失败";
+        sendError(res, 409, message.includes("NEED_CONNECT") ? "管理端采集会话未登录创作者中心" : message);
+      }
+      return;
+    }
+
     const quotaMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/quota$/);
     if (method === "POST" && quotaMatch) {
       if (!authAdmin(req)) return sendError(res, 401, "无管理权限");
@@ -1787,7 +1882,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         models,
         enabled: body.enabled !== false,
       });
-      send(res, 200, { api });
+      send(res, 200, {
+        api: {
+          ...api,
+          apiKey: api.apiKey ? `${api.apiKey.slice(0, 6)}…` : "",
+        },
+      });
       return;
     }
 

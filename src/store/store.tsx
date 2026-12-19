@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useReducer,
+  useRef,
   type ReactNode,
 } from "react";
 import type {
@@ -340,28 +341,41 @@ const StoreContext = createContext<StoreValue | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, initializer);
+  const pulledTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     saveState(state);
   }, [state]);
 
-  // 登录态拉取云端持久化数据（手机端/换机自动同步）
+  // 登录态拉取云端持久化数据（先拉取再开放自动推送，防止新设备默认档案覆盖云端）
   useEffect(() => {
     const token = state.auth?.token;
-    if (!token) return;
+    if (!token) {
+      pulledTokenRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    pulledTokenRef.current = null;
     apiPullUserData(token)
       .then((res) => {
+        if (cancelled) return;
         if (res?.data) {
           dispatch({ type: "mergeCloudData", data: res.data });
         }
+        pulledTokenRef.current = token;
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) pulledTokenRef.current = token;
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [state.auth?.token]);
 
   // 创作资产变更自动推送到云端（防数据丢失）
   useEffect(() => {
     const token = state.auth?.token;
-    if (!token) return;
+    if (!token || pulledTokenRef.current !== token) return;
     const timer = setTimeout(() => {
       apiPushUserData(token, {
         profiles: state.profiles,

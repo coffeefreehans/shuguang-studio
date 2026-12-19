@@ -963,8 +963,8 @@ export function CreatorDashboard({
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* 单篇笔记数据诊断 */}
           <div className="card card-pad" style={{ borderRadius: 14 }}>
-            <div className="row-between mb12" style={{ alignItems: "center" }}>
-              <div>
+            <div className="row-between wrap mb16" style={{ alignItems: "flex-start", gap: 12 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
                 <h2 className="card-title mb0" style={{ fontSize: 16, fontWeight: 700 }}>
                   单篇内容分析
                 </h2>
@@ -975,80 +975,73 @@ export function CreatorDashboard({
               <span className="badge badge-blue">发布于 {activeNote.publishedAt}</span>
             </div>
 
-            <div className="grid grid-4 mt12 mb16" style={{ gap: 12 }}>
-              <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
+            <div className="grid grid-4 mb16" style={{ gap: 12 }}>
+              <div className="xhs-note-kpi-card">
                 <div className="muted" style={{ fontSize: 12 }}>1. 观看 / 曝光数</div>
-                <div className="strong" style={{ fontSize: 22, marginTop: 4, color: "#3b82f6" }}>
+                <div className="strong" style={{ fontSize: 22, marginTop: 6, color: "#3b82f6", fontVariantNumeric: "tabular-nums" }}>
                   {activeNote.exposure.toLocaleString()}
                 </div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>已统计播放/浏览</div>
+                <div className="muted mt6" style={{ fontSize: 11.5 }}>已统计播放/浏览</div>
               </div>
 
-              <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
+              <div className="xhs-note-kpi-card">
                 <div className="muted" style={{ fontSize: 12 }}>2. 综合互动率</div>
-                <div className="strong" style={{ fontSize: 22, marginTop: 4, color: "#ff2442" }}>
+                <div className="strong" style={{ fontSize: 22, marginTop: 6, color: "#ff2442", fontVariantNumeric: "tabular-nums" }}>
                   {activeNote.engageRate} %
                 </div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>互动数 / 观看数</div>
+                <div className="muted mt6" style={{ fontSize: 11.5 }}>互动数 / 观看数</div>
               </div>
 
-              <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
+              <div className="xhs-note-kpi-card">
                 <div className="muted" style={{ fontSize: 12 }}>3. 收藏率</div>
-                <div className="strong" style={{ fontSize: 22, marginTop: 4, color: activeNote.favRate >= 2 ? "#10b981" : "#f59e0b" }}>
+                <div className="strong" style={{ fontSize: 22, marginTop: 6, color: activeNote.favRate >= 2 ? "#10b981" : "#f59e0b", fontVariantNumeric: "tabular-nums" }}>
                   {activeNote.favRate} %
                 </div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>
+                <div className="muted mt6" style={{ fontSize: 11.5 }}>
                   {activeNote.favRate >= 2 ? "干货留存良好" : "可增强结尾收藏引导"}
                 </div>
               </div>
 
-              <div style={{ background: "var(--surface-2)", padding: 14, borderRadius: 10, border: "1px solid var(--border)" }}>
+              <div className="xhs-note-kpi-card">
                 <div className="muted" style={{ fontSize: 12 }}>4. 总互动数</div>
-                <div className="strong" style={{ fontSize: 22, marginTop: 4, color: "#8b5cf6" }}>
+                <div className="strong" style={{ fontSize: 22, marginTop: 6, color: "#8b5cf6", fontVariantNumeric: "tabular-nums" }}>
                   {activeNote.interactCount.toLocaleString()}
                 </div>
-                <div className="muted mt4" style={{ fontSize: 11 }}>
+                <div className="muted mt6" style={{ fontSize: 11.5 }}>
                   赞 {activeNote.likeCount} · 藏 {activeNote.favCount} · 评 {activeNote.commentCount}
                 </div>
               </div>
             </div>
 
             {/* 归因建议卡片 */}
-            <div
-              style={{
-                background: "rgba(37, 99, 235, 0.05)",
-                border: "1px solid rgba(37, 99, 235, 0.2)",
-                padding: "16px 18px",
-                borderRadius: 10,
-              }}
-            >
+            <div className="xhs-note-diag-box">
               <div className="row-between" style={{ alignItems: "center" }}>
                 <div className="row" style={{ alignItems: "center", gap: 6 }}>
                   <Sparkles size={16} style={{ color: "#2563eb" }} />
                   <span className="strong" style={{ fontSize: 14, color: "#2563eb" }}>单篇表现诊断</span>
                 </div>
-                <span className="badge" style={{ background: "#2563eb", color: "#fff", fontSize: 11 }}>
+                <span className="badge" style={{ background: "#2563eb", color: "#fff", borderColor: "#2563eb", fontSize: 11 }}>
                   {activeNote.tag}
                 </span>
               </div>
 
-              <div className="grid grid-3 mt12" style={{ gap: 14, fontSize: 13, lineHeight: 1.5 }}>
-                <div>
-                  <div className="strong" style={{ color: "#10b981", marginBottom: 4 }}>表现亮点</div>
+              <div className="grid grid-3 mt12" style={{ gap: 12, fontSize: 13, lineHeight: 1.55 }}>
+                <div className="xhs-note-diag-item">
+                  <div className="strong" style={{ color: "#10b981", marginBottom: 6 }}>表现亮点</div>
                   <div className="muted">{activeNote.aiAnalysis.strength}</div>
                 </div>
-                <div>
-                  <div className="strong" style={{ color: "#ef4444", marginBottom: 4 }}>主要卡点</div>
+                <div className="xhs-note-diag-item">
+                  <div className="strong" style={{ color: "#ef4444", marginBottom: 6 }}>主要卡点</div>
                   <div className="muted">{activeNote.aiAnalysis.bottleneck}</div>
                 </div>
-                <div>
-                  <div className="strong" style={{ color: "#2563eb", marginBottom: 4 }}>优化建议</div>
+                <div className="xhs-note-diag-item">
+                  <div className="strong" style={{ color: "#2563eb", marginBottom: 6 }}>优化建议</div>
                   <div className="muted">{activeNote.aiAnalysis.action}</div>
                 </div>
               </div>
 
               {onOpenTool && (
-                <div className="row-end mt12" style={{ borderTop: "1px dashed rgba(37, 99, 235, 0.2)", paddingTop: 10 }}>
+                <div className="xhs-note-diag-footer row-end">
                   <button className="btn btn-sm btn-primary" onClick={() => onOpenTool(activeNote.aiAnalysis.toolId)}>
                     <Sparkles size={13} />
                     打开对应工坊优化

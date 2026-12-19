@@ -13,3 +13,4 @@ dist-server/
 .dsh-vision-toolkit/
 icon-render.html
 export-icons.mjs
+*.tar.gz

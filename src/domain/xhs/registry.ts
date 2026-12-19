@@ -77,16 +77,16 @@ export const TOOL_IDS: ToolId[] = [
 ];
 
 export const TOOLS: ToolMeta[] = [
-  { engine: "free", id: "buddy", name: "起号总控", tagline: "判断当前卡点，路由完整运营工作流", stage: "总控" },
-  { engine: "ai", id: "positioning", name: "账号定位", tagline: "拆解赛道、人设与内容支柱，定长期方向", stage: "策划" },
-  { engine: "ai", id: "hotspot", name: "热点选题", tagline: "挖掘趋势机会，生成高互动选题", stage: "策划" },
-  { engine: "ai", id: "keywords", name: "关键词埋词", tagline: "布局搜索关键词，吃到搜索流量", stage: "策划" },
+  { engine: "free", id: "buddy", name: "账号诊断", tagline: "结合档案与内容数据，判断当前阶段与卡点", stage: "策划" },
+  { engine: "free+ai", id: "positioning", name: "账号定位", tagline: "设定赛道、受众与风格，直接驱动选题、写作与体检", stage: "策划" },
+  { engine: "free+ai", id: "hotspot", name: "热点选题", tagline: "记下灵感或生成选题，选定后直接去写笔记", stage: "策划" },
+  { engine: "free+ai", id: "writer", name: "笔记写作", tagline: "手写或 AI 成稿，写完直接做标题与搜索优化", stage: "创作" },
+  { engine: "free+ai", id: "keywords", name: "搜索埋词", tagline: "先写好笔记，再检查并补齐标题/正文/标签搜索词", stage: "创作" },
   { engine: "free", id: "audit", name: "账号体检", tagline: "六维打分，定位增长卡点", stage: "策划" },
   { engine: "free", id: "analytics", name: "笔记复盘", tagline: "拆解单篇数据，沉淀优化规律", stage: "策划" },
   { engine: "ai", id: "titles", name: "爆款标题", tagline: "批量出候选，评分筛选点击钩子", stage: "创作" },
-  { engine: "free+ai", id: "writer", name: "笔记写作", tagline: "正文框架 + 成稿，适配内容模型", stage: "创作" },
-  { engine: "free+ai", id: "cover", name: "封面制作", tagline: "提炼卖点，推荐视觉风格提点击", stage: "制作" },
-  { engine: "free+ai", id: "layout", name: "图文排版", tagline: "拆多页结构，产出 3:4 排版方案", stage: "制作" },
+  { engine: "free+ai", id: "cover", name: "封面制作", tagline: "提炼卖点，推荐视觉风格导出 3:4 封面", stage: "制作" },
+  { engine: "free+ai", id: "layout", name: "图文排版", tagline: "拆多页结构，导出 3:4 图文卡片", stage: "制作" },
   { engine: "ai", id: "imaging", name: "AI 配图", tagline: "插图/信息图提示词，系列视觉统一", stage: "制作" },
 ];
 

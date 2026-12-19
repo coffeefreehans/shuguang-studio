@@ -237,6 +237,21 @@ export function casePromptText(c: CaseTemplate): string {
   ].join("\n");
 }
 
+/** 根据被拆解的帖子标题/正文生成案例名称（优先直接使用帖子原标题） */
+export function resolveExtractedCaseName(
+  title: string,
+  body = "",
+  categoryLabel = "小红书爆款",
+): string {
+  const trimmedTitle = title.trim();
+  if (trimmedTitle) return trimmedTitle;
+  const cleanBody = body.replace(/https?:\/\/\S+/gi, "").trim();
+  if (cleanBody) return cleanBody.slice(0, 60);
+  const trimmedBody = body.trim();
+  if (trimmedBody) return trimmedBody.slice(0, 60);
+  return `${categoryLabel}爆款案例`;
+}
+
 /** 确定性本地案例拆解（免 Key 降级或测试用） */
 export function extractCaseLocal(params: {
   title: string;
@@ -266,7 +281,8 @@ export function extractCaseLocal(params: {
   const isList = /\d+/.test(fullText) || fullText.includes("清单") || fullText.includes("盘点") || fullText.includes("合集");
   const isAvoid = fullText.includes("别") || fullText.includes("避坑") || fullText.includes("后悔") || fullText.includes("劝退");
 
-  let name = `${categoryLabel}实战结构`;
+  const name = resolveExtractedCaseName(title, body, categoryLabel);
+  const resolvedSourceTitle = title.trim() || name;
   let description = "精准命中读者痛点与利益点的高互动结构";
   let hook = "{audience}，今天直接说透关于{product}的关键要点，别再走弯路。";
   let outline = [
@@ -281,7 +297,6 @@ export function extractCaseLocal(params: {
   const goals: ContentGoal[] = ["种草", "经验分享"];
 
   if (isAvoid) {
-    name = "避坑预警实战型";
     description = "以反常规劝退或避坑切入，快速建立高信任感";
     hook = "先劝退一句：关于{product}这几类人千万别盲目跟风！";
     outline = [
@@ -295,7 +310,6 @@ export function extractCaseLocal(params: {
     avoid = "不要恶意抹黑，要有理有据给出建设性替代方案";
     goals.push("避坑", "测评");
   } else if (isList) {
-    name = "高密度干货清单型";
     description = "数字量化、分点推进，极具工具价值和收藏动机";
     hook = "熬夜整理的{product}全套干货清单，建议先收藏再看！";
     outline = [
@@ -309,7 +323,6 @@ export function extractCaseLocal(params: {
     avoid = "条数不要超过 5 条，每条必须有实质信息";
     goals.push("清单", "教程");
   } else if (isQuestion) {
-    name = "疑问悬念破局型";
     description = "提出普遍困惑，制造认知反差并给出一针见血的答案";
     hook = "为什么你用{product}总觉得没效果？90%的人都搞错了顺序！";
     outline = [
@@ -328,7 +341,7 @@ export function extractCaseLocal(params: {
     id: `extracted-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name,
     description,
-    exampleTitle: title,
+    exampleTitle: resolvedSourceTitle,
     track: categoryLabel,
     hook,
     outline,
@@ -339,7 +352,7 @@ export function extractCaseLocal(params: {
     goals: Array.from(new Set(goals)),
     heat: Math.min(100, Math.max(70, Math.round(heatScore > 1000 ? 90 + Math.log10(heatScore) : heatScore))),
     builtin: false,
-    sourceTitle: title,
+    sourceTitle: resolvedSourceTitle,
     sourceUrl: resolvedUrl,
     sourceAuthor: authorName,
     sourceHeat: heatScore,

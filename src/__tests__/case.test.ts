@@ -64,6 +64,41 @@ describe("case classification and source link helpers", () => {
     expect(extracted.sourceNoteId).toBe("67aabbccddeeff0011223344");
   });
 
+  it("uses the extracted post title directly as the case name", () => {
+    const postTitle = "当我告诉韩国男友我妈妈要来韩国时";
+    const extracted = extractCaseLocal({
+      title: postTitle,
+      categoryLabel: "情感生活",
+    });
+    expect(extracted.name).toBe(postTitle);
+    expect(extracted.sourceTitle).toBe(postTitle);
+    expect(extracted.exampleTitle).toBe(postTitle);
+
+    const questionPost = extractCaseLocal({
+      title: "为什么你化了妆还是显老？",
+      categoryLabel: "美妆个护",
+    });
+    expect(questionPost.name).toBe("为什么你化了妆还是显老？");
+
+    const avoidPost = extractCaseLocal({
+      title: "千万别盲目跟风买这款精华",
+      categoryLabel: "美妆个护",
+    });
+    expect(avoidPost.name).toBe("千万别盲目跟风买这款精华");
+
+    const listPost = extractCaseLocal({
+      title: "10个平价好物清单",
+      categoryLabel: "好物分享",
+    });
+    expect(listPost.name).toBe("10个平价好物清单");
+
+    const bodyOnly = extractCaseLocal({
+      title: "   ",
+      body: "分享一个超级好用的日常收纳方法 https://www.xiaohongshu.com/explore/67aabbccddeeff0011223344",
+    });
+    expect(bodyOnly.name).toBe("分享一个超级好用的日常收纳方法");
+  });
+
   it("classifies manually created cases without source metadata as custom", () => {
     const custom: CaseTemplate = {
       ...BUILTIN_CASES[0],

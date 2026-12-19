@@ -38,7 +38,7 @@ export function BuddyPanel({ env, official, model }: {
         <div className="row mt12" style={{ alignItems: "center", gap: 10 }}>
           <button className="btn btn-primary" onClick={handleRun} disabled={loading}>
             <Play size={16} aria-hidden />
-            {loading ? "诊断中…" : started ? "重新诊断 (免费)" : "开始诊断 (免费)"}
+            {loading ? "诊断中…" : started ? "重新诊断" : "开始诊断"}
           </button>
           <span className="muted" style={{ fontSize: 12.5 }}>
             起号总控规则引擎 · 免费使用

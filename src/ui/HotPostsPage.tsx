@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { apiExtractCase, apiHotPosts, getProxyImageUrl } from "../api/client";
 import { useStore } from "../store/store";
+import { useCreditConfirm } from "./CreditConfirmModal";
 import { MonitorPanel } from "./MonitorPanel";
 import { StaggerGroup, StaggerItem } from "./motion";
 import { CommentsModal } from "./CommentsModal";
@@ -93,6 +94,7 @@ export function HotPostsPage({
   onConsumeFocus,
 }: HotPostsPageProps) {
   const { state, dispatch } = useStore();
+  const confirmCredits = useCreditConfirm();
   const token = state.auth?.token ?? "";
 
   const [view, setView] = useState<"ranking" | "monitor">("ranking");
@@ -212,6 +214,10 @@ export function HotPostsPage({
 
   // 从热榜笔记一键 AI 拆解
   async function handleExtractFromPost(post: HotPost) {
+    if (token) {
+      const ok = await confirmCredits({ featureId: "case_extract" });
+      if (!ok) return;
+    }
     setExtracting(true);
     try {
       if (token) {
@@ -224,6 +230,13 @@ export function HotPostsPage({
           sourceNoteId: post.noteId,
           sourceCategory: post.category,
         });
+        if (res.usage) {
+          dispatch({
+            type: "setGenerate",
+            count: res.usage.generateCount,
+            quotaOverride: res.usage.quotaOverride ?? null,
+          });
+        }
         setExtractedModal(res.caseTemplate);
       } else {
         const localCase = extractCaseLocal({
@@ -251,6 +264,10 @@ export function HotPostsPage({
       notify("请输入小红书标题或文案");
       return;
     }
+    if (token) {
+      const ok = await confirmCredits({ featureId: "case_extract" });
+      if (!ok) return;
+    }
     const parsedUrl = extractUrlFromText(raw);
     const cleanTitle = raw.replace(/https?:\/\/\S+/gi, "").trim().slice(0, 60) || raw.slice(0, 60);
     setExtracting(true);
@@ -263,6 +280,13 @@ export function HotPostsPage({
           sourceUrl: parsedUrl,
           heatScore: 92,
         });
+        if (res.usage) {
+          dispatch({
+            type: "setGenerate",
+            count: res.usage.generateCount,
+            quotaOverride: res.usage.quotaOverride ?? null,
+          });
+        }
         setExtractedModal(res.caseTemplate);
       } else {
         const localCase = extractCaseLocal({
@@ -598,7 +622,7 @@ export function HotPostsPage({
             </div>
 
             <div className="field">
-              <label className="strong">结构命名</label>
+              <label className="strong">案例名称</label>
               <div className="strong" style={{ fontSize: 15, color: "var(--accent)" }}>
                 {extractedModal.name}
               </div>
